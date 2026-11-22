@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>pockettest</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 直接引用主项目已编译产物，避免 ProjectReference 重新生成时
+         与主项目自身构建争用同一 obj/ 目录（Duplicate AssemblyInfo 冲突）。
+         流程：先构建主项目（dotnet build -c Release），再跑本测试。 -->
+    <Reference Include="$(MSBuildThisFileDirectory)../../bin/Release/net8.0/ClassSidePocket.dll" />
+    <!-- 主项目 ExcludeAssets=runtime（Avalonia 由 ClassIsland 本体提供），
+         测试进程需要自己的 Avalonia.Base，这里显式引用（版本对齐 2.1.0 = 11.3.17） -->
+    <PackageReference Include="Avalonia" Version="11.3.17" />
+  </ItemGroup>
+
+</Project>

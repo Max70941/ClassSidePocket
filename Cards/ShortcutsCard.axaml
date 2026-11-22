@@ -1,0 +1,25 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.ShortcutsCard">
+    <!-- 模式 2：快捷方式 -->
+    <Grid RowDefinitions="*,Auto" Margin="12,2,12,10">
+        <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+            <WrapPanel Name="ShortcutPanel" Orientation="Horizontal" />
+        </ScrollViewer>
+        <TextBlock Grid.Row="0" Name="FilesEmptyHint"
+                   Text="还没有快捷方式&#x0a;点「添加」可以放文件、文件夹、程序或网址"
+                   FontSize="{DynamicResource SidebarFontSmall}" TextAlignment="Center"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   IsVisible="False"
+                   Foreground="{DynamicResource SidebarSubtleBrush}" />
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
+            <TextBlock Name="FilesCountText" VerticalAlignment="Center" FontSize="{DynamicResource SidebarFontTiny}"
+                       Foreground="{DynamicResource SidebarSubtleBrush}" />
+            <Button Grid.Column="1" Name="EditShortcutsButton" Classes="pill"
+                    Content="编辑" Click="EditShortcuts_OnClick" Margin="0,0,6,0" />
+            <Button Grid.Column="2" Classes="pill" Content="添加"
+                    Click="AddShortcut_OnClick" />
+        </Grid>
+    </Grid>
+</UserControl>

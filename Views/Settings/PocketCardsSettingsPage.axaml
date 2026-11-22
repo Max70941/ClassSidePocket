@@ -1,0 +1,441 @@
+<ci:SettingsPageBase xmlns="https://github.com/avaloniaui"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:ci="http://classisland.tech/schemas/xaml/core"
+                     x:Class="ClassSidePocket.Views.Settings.PocketCardsSettingsPage"
+                     FontSize="13">
+
+    <ci:SettingsPageBase.Styles>
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+        </Style>
+        <Style Selector="TextBlock.label">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.tip">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Opacity" Value="0.62" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="#0F808080" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+        </Style>
+        <Style Selector="Button.mini">
+            <Setter Property="Height" Value="30" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="TabControl">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+        </Style>
+    </ci:SettingsPageBase.Styles>
+
+    <TabControl Name="CardsTabControl" HorizontalContentAlignment="Left">
+
+        <!-- ===================== Tab 1：通用（下课提示 + 时间卡片） ===================== -->
+        <TabItem Header="通用">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="780" HorizontalAlignment="Left" Spacing="4" Margin="28,10,28,32">
+
+                    <TextBlock Text="面板与提示" Classes="section" Margin="0,2,0,0" />
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="tip"
+                                       Text="面板的显示策略（常显 / 跟随主界面 / 上课时隐藏）在「ClassSidePocket」页设置。" />
+                            <Grid ColumnDefinitions="190,*" Margin="0,10,0,0">
+                                <TextBlock Text="每节课下课提示" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="ClassEndCheck"
+                                          Content="下课时自动新增一条事件，并发送 ClassIsland 提醒" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="下课多久后提示" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <TextBox Name="ClassEndDelayBox" Width="64" FontSize="12" MinHeight="30"
+                                             Watermark="0" />
+                                    <TextBlock Text="分钟（0 = 下课时立刻提示）" Classes="label" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="显示几遍" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <TextBox Name="ClassEndRepeatBox" Width="64" FontSize="12" MinHeight="30"
+                                             Watermark="1" />
+                                    <TextBlock Text="遍（每遍显示完自动收起，再显示下一遍）" Classes="label" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="每遍停留" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <TextBox Name="ClassEndSecondsBox" Width="64" FontSize="12" MinHeight="30"
+                                             Watermark="0" />
+                                    <TextBlock Text="秒（0 = 沿用「通知与提醒」页里的显示时长）" Classes="label" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="持续到第几节下课" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <TextBox Name="ClassEndPeriodBox" Width="64" FontSize="12" MinHeight="30"
+                                             Watermark="0" />
+                                    <TextBlock Text="（0 = 全天）" Classes="label" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="提示文字" Classes="label" />
+                                <TextBox Grid.Column="1" Name="ClassEndTextBox" FontSize="12" MinHeight="30"
+                                         Watermark="第 {period} 节课下课了，休息一下" />
+                            </Grid>
+                            <TextBlock Classes="tip"
+                                       Text="下课时会按「第 {period} 节」替换文字里的占位符，到点自动退出并恢复原来的界面。修改后立即生效。" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="时间卡片" Classes="section" Margin="0,16,0,0" />
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="190,*">
+                                <TextBlock Text="显示时间" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="ClockShowCheck" Content="显示 时:分:秒" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="显示内容" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14">
+                                    <CheckBox Name="Clock24Check" Content="24 小时制" />
+                                    <CheckBox Name="ClockSecondsCheck" Content="显示秒" />
+                                    <CheckBox Name="ClockDateCheck" Content="显示年月日" />
+                                    <CheckBox Name="ClockWeekdayCheck" Content="显示星期" />
+                                    <CheckBox Name="ClockWeatherCheck" Content="显示天气" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid ColumnDefinitions="190,*,52" Margin="0,10,0,0">
+                                <TextBlock Text="时间字号" Classes="label" />
+                                <Slider Grid.Column="1" Name="ClockSizeSlider" Minimum="16" Maximum="96"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" />
+                                <TextBlock Grid.Column="2" Name="ClockSizeValueText" Classes="label"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*,52" Margin="0,6,0,0">
+                                <TextBlock Text="日期 / 星期字号" Classes="label" />
+                                <Slider Grid.Column="1" Name="DateSizeSlider" Minimum="8" Maximum="32"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" />
+                                <TextBlock Grid.Column="2" Name="DateSizeValueText" Classes="label"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*,52" Margin="0,6,0,0">
+                                <TextBlock Text="天气字号" Classes="label" />
+                                <Slider Grid.Column="1" Name="WeatherSizeSlider" Minimum="8" Maximum="32"
+                                        TickFrequency="1" IsSnapToTickEnabled="True" />
+                                <TextBlock Grid.Column="2" Name="WeatherSizeValueText" Classes="label"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <TextBlock Classes="tip"
+                                       Text="天气读取的是 ClassIsland 当前的天气数据（城市、天气、温度），在主程序的天气设置里刷新后这里会同步更新。" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,18,0,0">
+                        <TextBlock Name="SaveStatusText" Classes="label" VerticalAlignment="Center" Opacity="0.7" />
+                    </StackPanel>
+
+                    <TextBlock Classes="tip" Text="「通用 / 通知与提醒 / 课表」三个标签页的改动都是改完立即生效并自动保存；AI 问答需要手动点保存。" />
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+
+        <!-- ===================== Tab 2：通知与提醒 ===================== -->
+        <TabItem Header="通知与提醒">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="780" HorizontalAlignment="Left" Spacing="4" Margin="28,10,28,32">
+
+                    <TextBlock Text="通知事项" Classes="section" Margin="0,2,0,0" />
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="190,*">
+                                <TextBlock Text="动画方式" Classes="label" />
+                                <ComboBox Grid.Column="1" Name="NoticeAnimCombo" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="横向滚动" />
+                                    <ComboBoxItem Content="打字机 + 滚动" />
+                                </ComboBox>
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*,52" Margin="0,10,0,0">
+                                <TextBlock Text="动画速度" Classes="label" />
+                                <Slider Grid.Column="1" Name="NoticeSpeedSlider" Minimum="0.5" Maximum="3"
+                                        TickFrequency="0.1" IsSnapToTickEnabled="True" />
+                                <TextBlock Grid.Column="2" Name="NoticeSpeedValueText" Classes="label"
+                                           HorizontalAlignment="Right" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                <TextBlock Text="通知条" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="NoticeTickerCheck"
+                                          Content="在时间 / 快捷方式 / 控制面板 / AI 卡片底部显示滚动通知条" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,4,0,0">
+                                <TextBlock Text="发送提醒" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="NoticeSendCheck"
+                                          Content="发布时同时发送到 ClassIsland 提醒系统" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="每条提醒显示" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <TextBox Name="NoticeSecondsBox" Width="64" FontSize="12" MinHeight="30"
+                                             Watermark="6" />
+                                    <TextBlock Text="秒，到时间自动收起并恢复原来的界面" Classes="label" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="默认提醒持续" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                    <TextBox Name="NoticeLoopPeriodBox" Width="64" FontSize="12" MinHeight="30"
+                                             Watermark="0" />
+                                    <TextBlock Text="节课后：新通知每节课下课提醒一次，直到第 N 节课（0 = 不循环提醒）" Classes="label" />
+                                </StackPanel>
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="全屏遮罩" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="NoticeMaskCheck"
+                                          Content="使用 ClassIsland 的全屏遮罩提醒（关闭后只显示浮层，不打断当前操作）" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,4,0,0">
+                                <TextBlock Text="岛上通知组件轮换" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <TextBox Name="IslandRotateSecondsBox" Width="72" FontSize="12" MinHeight="30"
+                                             Watermark="6" />
+                                    <TextBlock Text="秒（2–120）：多条通知在 ClassIsland 主界面「Pocket 通知」组件上轮换显示" Classes="tip" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Classes="tip"
+                                       Text="上面是默认选项：每条通知可以在侧边栏「⋯」里单独改事项、时间和提醒持续（直到第 N 节课 / 在 N 节课后 / 直到某时刻前），并可勾选「明天仍然提醒」。「每条提醒显示 X 秒」是单次提醒罩的停留时长。" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,18,0,0">
+                        <TextBlock Text="以上改动立即生效" Classes="label" VerticalAlignment="Center" Opacity="0.55" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+
+        <!-- ===================== Tab 3：AI 问答 ===================== -->
+        <TabItem Header="AI 问答">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="780" HorizontalAlignment="Left" Spacing="4" Margin="28,10,28,32">
+
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                        <TextBlock Text="AI 问答" Classes="section" Margin="0" />
+                        <TextBlock Text="尝鲜 demo" Classes="label" VerticalAlignment="Center" Opacity="0.6" />
+                    </StackPanel>
+
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+
+                            <!-- 加锁提示：只有设了 AI 管理密码才会出现 -->
+                            <StackPanel Name="AiLockPanel" IsVisible="False" Spacing="6" Margin="0,0,0,8">
+                                <TextBlock Classes="label"
+                                           Text="AI 设置已加锁，输入 AI 管理密码（六位数字）后解锁。其它设置页（界面、窗口、面板、通知）不受影响，照常可以修改。" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBox Name="AiUnlockBox" PasswordChar="●" Width="180" MaxLength="6"
+                                             FontSize="12" MinHeight="30" />
+                                    <Button Classes="mini" Content="解锁" Click="UnlockAi_OnClick" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <StackPanel Name="AiFieldsPanel" Spacing="2">
+                                <Grid ColumnDefinitions="190,*">
+                                    <TextBlock Text="跟随 AIIsland" Classes="label" />
+                                    <CheckBox Grid.Column="1" Name="FollowAiIslandCheck"
+                                              Content="实时读取 AIIsland 插件的接口地址和 Key" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="接口地址" Classes="label" />
+                                    <TextBox Grid.Column="1" Name="AiEndpointBox" FontSize="12" MinHeight="30"
+                                             Watermark="https://api.deepseek.com/chat/completions" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="API Key" Classes="label" />
+                                    <TextBox Grid.Column="1" Name="AiKeyBox" PasswordChar="●" FontSize="12" MinHeight="30" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="模型" Classes="label" />
+                                    <TextBox Grid.Column="1" Name="AiModelBox" FontSize="12" MinHeight="30"
+                                             Watermark="deepseek-chat" />
+                                </Grid>
+
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="提示词" Classes="label" VerticalAlignment="Top" Margin="0,4,0,0" />
+                                    <TextBox Grid.Column="1" Name="AiPromptBox" FontSize="12" MinHeight="62" MaxHeight="120"
+                                             AcceptsReturn="True" TextWrapping="Wrap"
+                                             Watermark="作为 system 消息发在对话最前面" />
+                                </Grid>
+
+                                <TextBlock Text="用量限额" Classes="label" FontWeight="SemiBold" Margin="0,14,0,6" />
+                                <Grid ColumnDefinitions="190,*">
+                                    <TextBlock Text="单日上限（token）" Classes="label" />
+                                    <TextBox Grid.Column="1" Name="AiDailyBox" FontSize="12" MinHeight="30"
+                                             Watermark="0 = 不限制" />
+                                </Grid>
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="每月上限（token）" Classes="label" />
+                                    <TextBox Grid.Column="1" Name="AiMonthlyBox" FontSize="12" MinHeight="30"
+                                             Watermark="0 = 不限制" />
+                                </Grid>
+                                <TextBlock Name="AiUsageText" Classes="tip" Text="" />
+
+                                <TextBlock Text="AI 问答解锁" Classes="label" FontWeight="SemiBold" Margin="0,14,0,6" />
+                                <TextBlock Classes="tip"
+                                           Text="锁定后，面板里要输入 PIN 才能提问；到时间会自动重新上锁。" />
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="解锁方式" Classes="label" />
+                                    <ComboBox Grid.Column="1" Name="AiUnlockModeCombo" FontSize="12" MinHeight="30"
+                                              HorizontalAlignment="Stretch"
+                                              SelectionChanged="AiUnlockMode_OnSelectionChanged">
+                                        <ComboBoxItem Content="无锁（切过去就能用）" />
+                                        <ComboBoxItem Content="六位 PIN（与 AI 管理密码相同）" />
+                                        <ComboBoxItem Content="六位 PIN（单独设置）" />
+                                    </ComboBox>
+                                </Grid>
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="单独 PIN" Classes="label" />
+                                    <TextBox Grid.Column="1" Name="AiPinBox" PasswordChar="●" MaxLength="6"
+                                             FontSize="12" MinHeight="30"
+                                             Watermark="六位数字，留空表示不修改" />
+                                </Grid>
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="可用时间" Classes="label" />
+                                    <Grid Grid.Column="1" ColumnDefinitions="80,*">
+                                        <TextBox Name="AiUnlockMinutesBox" FontSize="12" MinHeight="30"
+                                                 Watermark="10" />
+                                        <TextBlock Grid.Column="1" Text="分钟（0 = 本次运行内一直有效）"
+                                                   Classes="label" VerticalAlignment="Center" Margin="8,0,0,0" />
+                                    </Grid>
+                                </Grid>
+
+                                <TextBlock Text="AI 管理密码" Classes="label" FontWeight="SemiBold" Margin="0,14,0,6" />
+                                <TextBlock Classes="tip"
+                                           Text="这个密码只锁 AI 问答这一块：接口、Key、模型、提示词、限额和 PIN。其它设置页不需要任何密码。" />
+                                <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                    <TextBlock Text="六位数字密码" Classes="label" />
+                                    <TextBox Grid.Column="1" Name="AiPasswordBox" PasswordChar="●" MaxLength="6"
+                                             FontSize="12" MinHeight="30"
+                                             Watermark="留空表示不修改" />
+                                </Grid>
+                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="190,8,0,0">
+                                    <Button Classes="mini" Content="清除 AI 管理密码" Click="ClearAiPassword_OnClick" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,18,0,0">
+                        <Button Name="SaveButton" Classes="mini" Content="保存 AI 设置" Click="SaveAi_OnClick" />
+                        <TextBlock Name="AiSaveStatusText" Classes="label" VerticalAlignment="Center" Opacity="0.7" />
+                    </StackPanel>
+
+                    <TextBlock Classes="tip"
+                               Text="AI 设置出于安全考虑需要手动点「保存 AI 设置」。其余标签页的改动都是即时生效的。" />
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+
+        <!-- ===================== Tab 4：课表 ===================== -->
+        <TabItem Header="课表">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel MaxWidth="780" HorizontalAlignment="Left" Spacing="4" Margin="28,10,28,32">
+
+                    <TextBlock Text="课表卡片" Classes="section" Margin="0,2,0,0" />
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+                            <TextBlock Classes="tip"
+                                       Text="课表数据来自 ClassIsland 档案（课程表与科目）。0.10.4 起课表卡合并为单一视图：全天节次 + 当前行高亮 + 自动定位到当前节。" />
+                            <Grid ColumnDefinitions="190,*" Margin="0,10,0,0">
+                                <TextBlock Text="启用课表卡片" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="FeatureTimetableCheck"
+                                          Content="在卡片下拉框里显示课表（关闭后下拉框里会锁定并提示）" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*,80" Margin="0,8,0,0">
+                                <TextBlock Text="完整课表窗口尺寸" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                                    <TextBox Name="TimetableWidthBox" Width="72" FontSize="12" MinHeight="30"
+                                             Watermark="360" />
+                                    <TextBlock Text="×" Classes="label" />
+                                    <TextBox Name="TimetableHeightBox" Width="72" FontSize="12" MinHeight="30"
+                                             Watermark="620" />
+                                    <Button Classes="mini" Content="应用尺寸" Click="ApplyTimetableSize_OnClick" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Classes="tip"
+                                       Text="尺寸在切换到课表卡时生效；在这里改数字后点「应用尺寸」立即套用。" />
+                            <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                <TextBlock Text="课表字体缩放" Classes="label" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <TextBox Name="TimetableFontScaleBox" Width="72" FontSize="12" MinHeight="30"
+                                             Watermark="100" />
+                                    <TextBlock Text="%（70–180，100 = 跟随全局字体）" Classes="tip" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="显示细节" Classes="section" Margin="0,16,0,0" />
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+                            <Grid ColumnDefinitions="190,*">
+                                <TextBlock Text="当前行进度条" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="ShowProgressCheck"
+                                          Content="正在上的课 / 正在进行的课间，行内显示实时进度条" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                <TextBlock Text="课间休息行" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="ShowBreakRowsCheck"
+                                          Content="在节次之间显示课间休息行" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,4,0,0">
+                                <TextBlock Text="课间倒计时" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="ShowBreakCountdownCheck"
+                                          Content="课间行显示距离下一节上课的倒计时" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,4,0,0">
+                                <TextBlock Text="隐藏已结束" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="HideFinishedCheck"
+                                          Content="隐藏已经结束的节次（列表更紧凑）" />
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                <TextBlock Text="科目显示" Classes="label" />
+                                <ComboBox Grid.Column="1" Name="NameStyleCombo" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="全称（档案里的科目名）" />
+                                    <ComboBoxItem Content="简称（档案里的缩写，如「语文 → 语」）" />
+                                </ComboBox>
+                            </Grid>
+                            <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
+                                <TextBlock Text="明天课表" Classes="label" />
+                                <ComboBox Grid.Column="1" Name="TomorrowModeCombo" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="从不显示" />
+                                    <ComboBoxItem Content="放学后显示明天课表" />
+                                    <ComboBoxItem Content="今天课表为空时显示明天课表" />
+                                </ComboBox>
+                            </Grid>
+                            <TextBlock Classes="tip"
+                                       Text="显示明天课表时，表头会带「明天 ·」前缀；当前节高亮与进度条不会在预览里出现。" />
+                        </StackPanel>
+                    </Border>
+
+                    <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,18,0,0">
+                        <TextBlock Text="以上改动立即生效" Classes="label" VerticalAlignment="Center" Opacity="0.55" />
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+    </TabControl>
+</ci:SettingsPageBase>

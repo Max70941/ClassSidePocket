@@ -1,0 +1,165 @@
+# ClassSidePocket
+
+> ClassIsland 的桌面「口袋」——一块可以随手拖动、收起、换卡的小面板。
+
+**版本** 0.10.6-dev · **插件 ID** `ClassSidePocket` · **适配** ClassIsland 2.1.0+（PluginSdk 2.1.0） · **许可** [GPL-3.0](LICENSE)
+
+由 0.9.x 时代的 ClassIsland.Sidebar 整体重构而来：配置自动迁移、旧目录保留、首启无缝导入。
+
+---
+
+## 功能一览
+
+### 卡片（6 张）
+
+| 卡片 | 说明 |
+|---|---|
+| **时间** | 时：分：秒、日期星期、天气（实时同步 ClassIsland 档案） |
+| **快捷方式** | 文件 / 文件夹 / 程序 / 网址磁贴，一键打开 |
+| **控制面板** | ClassIsland 功能入口（课表、档案、设置……），可自定义入口列表 |
+| **AI 问答** | 兼容 OpenAI Chat Completions；可**跟随 AIIsland** 插件的接口地址与 Key（对方换 Key 自动跟上）；token 限额；PIN 解锁保护 |
+| **通知事项** | 事件清单 + 发送到 ClassIsland 提醒；支持**每节课下课循环提醒**——每条通知可三选一：直到第 N 节课（0 = 全天）/ 在 N 节课后结束 / 直到某时刻前，并可勾选「明天仍然提醒」 |
+| **课表** | 当天完整课表：当前节强调色高亮 + 行内实时进度条、课间行独立倒计时、可隐藏已结束节次、放学后按设置切到明天课表 |
+
+课表卡的判定逻辑集中在纯函数层（`TimetableDataBuilder` / `NoticeReminderEvaluator`），视图与数据分离，便于扩展新视图与单元测试。
+
+### 窗口与交互
+
+- **自由拖动**：手动 Pointer 拖动（鼠标 / 触摸通用），边缘吸附、屏幕钳制，右缘保持不漂移
+- **收起 / 展开**：一键缩成小方块，双击快速展开；收起与展开的位置分别记忆
+- **层级**：普通 / 置顶 / 置底三档，置底时主窗口经过不会误遮挡
+- **显示策略**：总是显示 / 跟随主界面（上课自动隐藏等，随 ClassIsland 状态轮询）
+- **紧凑模式**：记忆最小尺寸，切换卡片时按卡片偏好自动应用
+- **托盘菜单**：注册进 ClassIsland 托盘的「更多选项」——显示 / 隐藏 / 退出 Side Pocket
+- **通知条**：新通知到达时顶部滚动提示动画（收起态自动暂停省电）
+
+### 呈现模式（0.10 新架构）
+
+| key | 模式 | 状态 |
+|---|---|---|
+| `normal` | 普通卡片选择（下拉切换） | ✅ 已实现，与 0.9.x 行为等价 |
+| `swipe` | 卡包模式：滚轮 / 触摸横滑翻页，新卡滑入动画 | ✅ 0.10.3-dev 实装，设置页可选 |
+| `multi` | 窗口模式：每卡一窗 | ⚗️ 设置页点击仅播放形态演示，不写配置 |
+| `sidebar` | 侧边栏模式：0.9.x 老形态 | 🚧 设置页保留禁用占位，未启用、不可选 |
+
+所有模式共用同一套卡片与外壳服务（`IPresentationMode`）；切换到不可用模式时由防御逻辑回落 `normal`。
+
+---
+
+## 项目结构
+
+```
+ClassSidePocket/
+├── manifest.yml                 插件清单（id / version / icon / 入口程序集）
+├── PocketPlugin.cs              入口：DI 注册、设置页注册、首启导入旧配置、运行时应用
+├── Migrations/
+│   └── Migrator.cs              配置迁移 v1→v10（逐级显式迁移，禁止盲目全局替换）
+├── Models/                      设置模型（JSON 属性名与 0.9.x 完全兼容）
+│   ├── PocketSettings.cs        根设置（ConfigVersion = 10，呈现模式 key）
+│   ├── NoticeItem.cs            通知事项 + 循环提醒结束条件字段
+│   ├── TimetableSettings.cs     课表卡设置（视图/高亮/明天课表/专用尺寸）
+│   └── …                        外观 / 排版 / 快捷方式 / 面板动作 / AI 等
+├── Messaging/
+│   └── PocketBus.cs             进程内强类型消息总线 + Messages.cs 消息契约
+├── Cards/                       ICard 卡片体系
+│   ├── ICard.cs                 卡片抽象（Id / LegacyIndex / 生命周期钩子）+ CardRegistry
+│   ├── CardContext.cs           卡片运行环境（总线 / 弹层 / 状态栏 / 画刷字号）
+│   ├── TimeCard / ShortcutsCard / PanelCard / AiCard / NoticesCard
+│   ├── TimetableCard            课表卡（完整课表视图）
+│   └── Timetable/
+│       ├── TimetableDataBuilder.cs   课表纯数据层（状态码比对，可单测）
+│       └── TimetableViews.cs         ITimetableView 视图接口 + 完整视图
+├── PresentationModes/           IPresentationMode
+│   ├── NormalStackMode.cs       普通选择模式（已实现）
+│   ├── SwipeCardsMode.cs        卡包滑动模式（0.10.3-dev 实装）
+│   └── PlaceholderModes.cs      multi 占位（IsAvailable = false）
+├── Shell/                       外壳服务层
+│   ├── Geometry/                纯函数几何（贴边 / 钳制 / 默认位置）
+│   ├── Position/                位置持久化（收起 / 展开分别保存，二次校验）
+│   ├── Drag/                    拖动手势状态机（4px 阈值 / 双击 450ms）
+│   ├── Layer/                   置顶 / 置底层级控制
+│   ├── DisplayPolicy/           显示策略三态 + 状态轮询 + 提醒后恢复
+│   ├── Sheet/                   弹层表单服务（「⋯」编辑弹窗的表单辅助）
+│   └── Bridge/                  宿主桥（跳转 ClassIsland 设置页等）
+├── Services/
+│   ├── Ai/                      OpenAI 兼容调用 + AIIsland 配置跟随（aisettings.json）
+│   ├── Notifications/           ClassIsland 提醒提供方 + 下课循环提醒判定（纯函数）
+│   └── Tray/                    ClassIsland 托盘「更多选项」菜单注册
+├── Components/                  ClassIsland 主界面组件（Pocket 通知）
+├── Oobe/                        首次启动引导档位逻辑（light / standard / full）
+├── Views/
+│   ├── OobeWindow               OOBE 引导窗口
+│   ├── PocketWindow*            主窗口（本体 / 收起展开 / 主题外观 / 通知条动画）
+│   └── Settings/
+│       ├── PocketMainSettingsPage    主设置（呈现模式 / 外观 / 窗口 / 字体 / 卡片开关）
+│       └── PocketCardsSettingsPage   卡片设置（通用 / 通知与提醒 / AI 问答 / 课表 四标签）
+├── verification/pockettest/     无头逻辑回归测试（纯逻辑层，47 例；**仅在仓库，发布包不含**）
+├── package.sh                   一键构建并打包 .cipx（含 XAML 编译产物闸门）
+└── icon.png                     插件图标（磨砂玻璃口袋）
+```
+
+---
+
+## 设置说明
+
+- **ClassSidePocket（主设置）**：呈现模式、主题外观、窗口尺寸与层级、字体、卡片开关、托盘菜单入口
+- **ClassSidePocket → 卡片设置**：四个标签页
+  - *通用*：快捷方式、控制面板入口
+  - *通知与提醒*：循环提醒默认值（默认提醒持续 N 节课后，0 = 不循环）、提醒罩时长、全屏遮罩
+  - *AI 问答*：接口 / Key / 模型 / 提示词 / 限额 / PIN（**手动保存**，不参与即时生效，避免绕过锁定校验）
+  - *课表*：启用、当前节高亮与进度条、课间行、科目全称 / 简称、明天课表策略、课表专用窗口尺寸
+
+每条通知的循环提醒在界面「⋯」菜单里单独设置，设置页里的数值只是默认值。
+
+---
+
+## 配置与升级
+
+- 配置文件：`%AppData%\ClassIsland\Plugins\ClassSidePocket\Settings.json`
+- `ConfigVersion` 当前为 **10**，迁移链 v1→v10 逐级执行，脏数据防御性归位
+- ⚠️ **隐私提醒**：AI 问答的 API Key 以明文保存在 `Settings.json` 里（PIN 仅软锁界面，不加密配置）——**不要把配置文件发给任何人**
+- 从 0.9.x 升级：首启自动从旧目录 `ClassIsland.Sidebar` 导入设置并完成迁移；**旧目录不会被删除**，可直接回滚；面板入口里存的旧设置页 URI 会自动替换为新 id
+
+## 构建与打包
+
+```bash
+dotnet build -c Release      # 基线：0 警告 0 错误
+bash package.sh              # 产出 ClassSidePocket.cipx（校验 XAML 编译产物后打包）
+```
+
+无头回归测试（构建主工程后运行；测试工程仅在 Git 仓库中，随 cipx 发布的源码包不含 `verification/`）：
+
+```bash
+dotnet build verification/pockettest/pockettest.csproj -c Release
+dotnet verification/pockettest/bin/Release/net8.0/pockettest.dll
+```
+
+---
+
+## 版本迭代
+
+| 版本 | 要点 |
+|---|---|
+| **0.10.6-dev** | 七项修复与改造：① 修窗口钳制几何（`fullyVisible` 口径右 / 下边界此前写死 −40 且缺高度参数，整窗拉回名不副实——「卡在右缘只剩一条边」反复复发的根因）；② 修明天课表整表被判「已结束」（放学后明天整表变暗，开「隐藏已结束」后只剩表头）；③ 修通知发送失败后本次运行永久锁死（失败改 30 秒冷却重试，设置重载时重置）；④ 修「下一节预告」放学边界空引用（先判空再取值）；⑤ 结构状态码计入每行 Past/Current/Future，杜绝行状态翻转不刷新；⑥ 托盘入口改为注册进 ClassIsland 托盘「更多选项」菜单（`ITaskBarIconService.MoreOptionsMenuItems`），不再自建独立托盘图标；⑦ 通知卡的下课提醒服务随设置重载惰性补建 |
+| **0.10.5-dev** | 首次启动引导 OOBE：iOS 式 Hello 开场动画（可点击跳过）→ 选档（轻量 = 通知/时间/控制面板；标准 = 轻量 + 课表；完整 = 全部含 AI）→ 完整态附带 AI 设置三选一（配置 / 导入 JSON / 先逛逛，demo 实现）→ 完成页；老用户升级不弹引导（设置页可「重走 OOBE」）；主窗显示新增 0.4s 渐显动画（可关） |
+| **0.10.4-dev** | 八项修复与两件新功能：① 修课表科目错位（CI 的 ClassInfo.Index 是 0-based，之前 1-based 匹配导致第一节科目"消失"、整表错一位）；② 修时间列参差（时间列固定宽 + "剩 xx"独立列），整建后自动滚到当前节；③ 课间休息行默认改为不显示（迁移 v9 统一关闭）；④ 删除「课表（简洁）」双卡设计，只保留完整课表；⑤ 修重启回左上角：启动摆位改走 SetPosition（不再污染存档）+ 前 4 秒每 0.5s 周期校正（ATI 思路）；⑥ 修置底层级抖动：SendBehind 改为直接插到主窗正后方，IsBehind 判定与动作终于一致，不再每秒重复 SetWindowPos；⑦ 修上课显隐误判：改用 CurrentState == OnClass 判定（规避 CI 空项 TimeType 默认值恰为上课的坑），LessonsService 获取失败改为轮询惰性重试；⑧ 呈现模式动画幕布 / 窗口设置小幕布配色按明暗主题分支（CurtainPalette）；⑨ 卡包模式加 « » 翻页按钮与层级渐变（缩放+淡入，可关闭）；⑩ 新增 ClassIsland 主界面「Pocket 通知」组件（多条通知 n 秒轮换，空态"没有新的通知哦"）；⑪ 新增托盘入口（0.10.6 改为注册进 ClassIsland 托盘菜单） |
+| **0.10.3-dev** | 四项改动：① 展开态标题栏左侧（约 1/3~1/2 宽）新增拖动热区，复用 0.10.1 手势/节拍器——修「展开态卡在屏幕边缘无法拖动」（0.10.2 位置钳制会整窗拉回，拖不出来）；② 上课自动隐藏改「事件即时 + 300ms 轮询重评」双保险（ATI 思路：期望≠实际才动作），事件错过 300ms 内自愈；显示后当场校正层级（置底不再闪现在课件前 ~1s）；③ swipe 滑动切换模式实装：滚轮 / 触摸横滑翻页 + 三次缓出滑入动画，纯数学层 SwipeMotion 可无头测试；④ 窗口设置小幕布新增桌面装饰（底部任务栏 + 左侧桌面图标），预览更直观；⑤ 修幕布收起图标乱跑 / 出界：Canvas 子元素 Bounds.X/Y 恒为 (0,0)，不能作插值基准——改自维护 _collapsedCurrent，真实窗口拖动 / 开合收起时幕布实时跟随，弹窗缩放后幕布重排；⑥ 设置页「呈现模式」重做：原下拉框因 0.10-dev 防御代码把 swipe 强制弹回（无法选中），换成「上方动画幕布 + 下方三选一卡片」——卡包模式选中即写配置并即时切换主窗呈现，窗口模式点击只播形态演示（从普通模式变换而来的槽位插值动画，0.55s 三次缓出），侧边栏模式禁用占位；四个选项卡各带竖长方形形态缩略图。顺手：主工程排除 verification/**（测试工程 obj 的 AssemblyInfo 被 glob 进主程序集导致 CS0579） |
+| **0.10.2-dev** | 窗口设置独立弹窗：原先散在主设置页的尺寸 / 位置 / 层级 / 显示策略 / 收起图标参数集中到「打开窗口设置…」独立窗口；弹窗顶部新增「小幕布」——按屏幕工作区比例实时预览面板位置与大小（33ms 缓动跟随，收起态显示小图标），改动先在幕布上看到再落到真实窗口。主设置页窗口段落随之瘦身 |
+| **0.10.2** | 三项修复与改进：① 正常态窗口位置钳制（整窗可见，位置被摆到屏外自动拉回——修「侧边展开后卡在屏幕右缘、无法缩小移动」；收起态小图标不受限，保留半露拖动手感）；② 修「时间卡 ↔ 课表卡切换后窗口尺寸只变大不恢复」（课表专用尺寸切出后恢复主尺寸）；③ 课表卡新增「字体缩放」设置（70%–180%，设置页课表页签，即时生效） |
+| **0.10.1** | 拖动根治（借鉴 AdvancedTimeIsland 思路独立实现）：拖动基准改「指针屏幕像素 − 按下偏移」（消除窗口内坐标引起的正反馈振荡，即拖动时图标来回跳）；位置走渲染帧同步提交（acrylic 下背景错位抖动）；拖动期抑制置底校正与归位计时器（拖动时桌面闪烁 / 停一下就跳）；Stopwatch 节流兜底；启动 1s 稳定期 + 到点补报（治重启跳错位）；拖动中钳制不出屏 |
+| **0.10-dev**（ClassSidePocket） | 整体重构：SideBar→Pocket、业务单元统一为 Card、消息总线 PocketBus；呈现模式框架（normal 完整实现）；配置 v6（id 变更 + 旧配置导入）；v7 通知「每节课下课循环提醒」；v8 新增课表卡（借鉴 AdvancedTimeIsland 思路）+ 通知与 AI 设置合并为「卡片设置」+ 全新磨砂玻璃图标 |
+| **0.9.x**（ClassIsland.Sidebar） | 初版侧边栏：时间 / 快捷方式 / 控制面板起步，逐步加入 AI 问答、通知事项、收起态、置顶 / 置底层级、显示策略三态、紧凑模式与提醒提供方；配置结构演进 v1→v5，止于 0.9.6d |
+
+---
+
+## 参考与致谢
+
+本项目从以下项目中受益良多，在此致谢：
+
+| 参考对象 | 作者 | 开源协议 | 参考内容 |
+|---|---|---|---|
+| [AdvancedTimeIsland](https://github.com/inf2147483647/AdvancedTimeIsland) | inf2147483647 | GPL-3.0 | 悬浮窗拖动 / 层级控制 / 课表栏的设计思路（仅阅读思路，未复制任何代码） |
+| [ClassIsland](https://github.com/ClassIsland/ClassIsland) 官方与[插件 API 文档](https://docs.classisland.tech/) | HelloWRC 与 ClassIsland 团队 | 本体 GPL-3.0 / PluginSdk LGPL-3.0 | 插件 SDK、设置页体系、提醒系统接入方式 |
+| [AIIsland](https://github.com/qbw101/aiisland) | 仇博文（qbw101） | GPL-3.0 | AI 配置跟随（兼容读取其 aisettings.json）与 AI 功能形态参考 |
+
+> **许可边界声明**：上述 GPL 项目仅作思路阅读与格式兼容，本插件未复制其任何代码。本项目**主动选择**以 **GPL-3.0** 发布，与 ClassIsland 宿主生态保持一致；完整协议文本见仓库 [LICENSE](LICENSE) 文件。

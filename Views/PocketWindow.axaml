@@ -1,0 +1,347 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClassSidePocket.Views.PocketWindow"
+        Title="ClassSidePocket"
+        Width="320"
+        Height="460"
+        MinWidth="240"
+        MinHeight="260"
+        FontSize="{DynamicResource SidebarFontLarge}"
+        SystemDecorations="None"
+        CanResize="True"
+        ShowInTaskbar="False"
+        Topmost="True"
+        WindowStartupLocation="Manual"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent">
+
+    <!-- 跟随系统浅色 / 深色主题的配色 -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <!-- 字号资源：运行时会按「基准字号 × 高分辨率倍数」重写这些值 -->
+            <x:Double x:Key="SidebarFontLarge">13</x:Double>
+            <x:Double x:Key="SidebarFontNormal">12</x:Double>
+            <x:Double x:Key="SidebarFontSmall">11</x:Double>
+            <x:Double x:Key="SidebarFontTiny">10</x:Double>
+            <x:Double x:Key="SidebarFontClock">9</x:Double>
+            <x:Double x:Key="SidebarFontClockTime">34</x:Double>
+            <x:Double x:Key="SidebarFontClockDate">13</x:Double>
+            <x:Double x:Key="SidebarFontClockWeather">12</x:Double>
+
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#F7FFFFFF" />
+                    <SolidColorBrush x:Key="SidebarBorderBrush" Color="#1F000000" />
+                    <SolidColorBrush x:Key="SidebarForegroundBrush" Color="#E6000000" />
+                    <SolidColorBrush x:Key="SidebarSubtleBrush" Color="#8C000000" />
+                    <SolidColorBrush x:Key="SidebarHoverBrush" Color="#14000000" />
+                    <SolidColorBrush x:Key="SidebarPressedBrush" Color="#22000000" />
+                    <SolidColorBrush x:Key="CardBrush" Color="#0D000000" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="#FF0067C0" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#F21E1E1E" />
+                    <SolidColorBrush x:Key="SidebarBorderBrush" Color="#26FFFFFF" />
+                    <SolidColorBrush x:Key="SidebarForegroundBrush" Color="#F2FFFFFF" />
+                    <SolidColorBrush x:Key="SidebarSubtleBrush" Color="#8CFFFFFF" />
+                    <SolidColorBrush x:Key="SidebarHoverBrush" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="SidebarPressedBrush" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="CardBrush" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="#FF4CC2FF" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Window.Styles>
+        <!-- 滑动模式翻页按钮（0.10.4-dev）：半透明圆角条带，悬停浮出，不挡卡内容 -->
+        <Style Selector="Button.swipeNav">
+            <Setter Property="Width" Value="26" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Height" Value="56" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="CornerRadius" Value="13" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Opacity" Value="0.45" />
+            <Setter Property="Background" Value="#66888888" />
+            <Setter Property="Foreground" Value="#F2FFFFFF" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.swipeNav:pointerover">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="Background" Value="#AA4CC2FF" />
+        </Style>
+        <!-- 右上角的模式切换按钮 -->
+        <Style Selector="Button.mode">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="7,0" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="FontSize" Value="{DynamicResource SidebarFontSmall}" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarSubtleBrush}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.mode:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+        </Style>
+        <Style Selector="Button.mode.active">
+            <Setter Property="Foreground" Value="White" />
+        </Style>
+        <Style Selector="Button.mode.active /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+        </Style>
+
+        <!-- 标题栏上的小图标按钮（收起） -->
+        <Style Selector="Button.icon">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Width" Value="22" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="FontSize" Value="{DynamicResource SidebarFontNormal}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarSubtleBrush}" />
+        </Style>
+        <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+        </Style>
+
+        <!-- 卡片 -->
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+            <Setter Property="CornerRadius" Value="10" />
+        </Style>
+
+        <!-- 面板卡片：菜单行（模仿托盘右键菜单的观感） -->
+        <Style Selector="Button.menu">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Height" Value="34" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="8,0" />
+            <Setter Property="FontSize" Value="{DynamicResource SidebarFontNormal}" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.menu:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+        </Style>
+        <Style Selector="Button.menu:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarPressedBrush}" />
+        </Style>
+
+        <!-- 小胶囊按钮 -->
+        <Style Selector="Button.pill">
+            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="13" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="FontSize" Value="{DynamicResource SidebarFontSmall}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+        </Style>
+
+        <!-- 快捷方式图标 -->
+        <Style Selector="Button.shortcut">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Width" Value="64" />
+            <Setter Property="Height" Value="74" />
+            <Setter Property="Padding" Value="4" />
+            <Setter Property="Margin" Value="2" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.shortcut:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+        </Style>
+
+        <!-- 弹层里的表单控件 -->
+        <Style Selector="TextBlock.field">
+            <Setter Property="FontSize" Value="{DynamicResource SidebarFontTiny}" />
+            <Setter Property="Margin" Value="0,2,0,0" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarSubtleBrush}" />
+        </Style>
+        <Style Selector="TextBox.field">
+            <Setter Property="FontSize" Value="{DynamicResource SidebarFontNormal}" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="8,4" />
+        </Style>
+    </Window.Styles>
+
+    <Grid Name="RootGrid">
+
+        <!-- ===== 自定义背景图层（会被磨砂处理） ===== -->
+        <Border Name="BackgroundImageHost"
+                IsVisible="False"
+                CornerRadius="14"
+                ClipToBounds="True">
+            <Image Name="BackgroundImage" Stretch="UniformToFill" Margin="-36" />
+        </Border>
+
+        <!-- ===== 收起后的小按钮 ===== -->
+        <Border Name="CollapsedRoot"
+                IsVisible="False"
+                CornerRadius="14"
+                Background="{DynamicResource SidebarBackgroundBrush}"
+                BorderBrush="{DynamicResource SidebarBorderBrush}"
+                BorderThickness="1"
+                BoxShadow="0 6 20 0 #48000000"
+                Cursor="SizeAll"
+                PointerPressed="Collapsed_OnPointerPressed"
+                PointerMoved="Collapsed_OnPointerMoved"
+                PointerReleased="Collapsed_OnPointerReleased"
+                PointerCaptureLost="Collapsed_OnPointerCaptureLost"
+                ToolTip.Tip="按住拖动位置，双击展开 ClassSidePocket">
+            <Border Name="CollapsedGlyph"
+                    Width="20" Height="20" CornerRadius="6"
+                    Background="{DynamicResource AccentBrush}"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Border>
+
+        <!-- ===== 主面板 ===== -->
+        <Border Name="PanelRoot"
+                Background="{DynamicResource SidebarBackgroundBrush}"
+                BorderBrush="{DynamicResource SidebarBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="14"
+                BoxShadow="0 8 24 0 #40000000">
+            <Grid RowDefinitions="38,*,Auto,Auto">
+
+                <!-- 标题栏：左名字 / 右模式切换 -->
+                <Grid Grid.Row="0" Name="TitleBarGrid" ColumnDefinitions="*,Auto"
+                      Background="Transparent"
+                      PointerPressed="TitleBar_OnPointerPressed">
+                    <StackPanel Name="TitleLeftHost" Orientation="Horizontal" Spacing="6"
+                                Margin="12,0,0,0" VerticalAlignment="Center">
+                        <Border Width="14" Height="14" CornerRadius="4"
+                                Background="{DynamicResource AccentBrush}" />
+                        <TextBlock Name="TitleTextBlock" Text="ClassSidePocket" FontSize="{DynamicResource SidebarFontNormal}" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource SidebarForegroundBrush}" />
+                    </StackPanel>
+
+                    <!-- 0.10.3-dev 展开态拖动热区：盖住标题栏左侧（列 0，约占窗口宽 1/3~1/2）。
+                         左键按住拖动 = 复用收起态同一套手势/节拍器；右键穿透给 TitleBarGrid 开下拉框。
+                         下面的 TitleLeftHost 只作展示，被本层覆盖后不再参与命中。 -->
+                    <Border Name="DragHandle" Grid.Column="0"
+                            Background="Transparent" Cursor="SizeAll"
+                            PointerPressed="DragHandle_OnPointerPressed"
+                            PointerMoved="DragHandle_OnPointerMoved"
+                            PointerReleased="DragHandle_OnPointerReleased"
+                            PointerCaptureLost="DragHandle_OnPointerCaptureLost"
+                            ToolTip.Tip="按住拖动窗口（右侧模式切换区除外）" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4"
+                                Margin="0,0,6,0" VerticalAlignment="Center">
+                        <ComboBox Name="ModeCombo" MinHeight="0" Height="24" Width="122"
+                                  Padding="8,0,22,0"
+                                  FontSize="{DynamicResource SidebarFontSmall}"
+                                  Background="{DynamicResource CardBrush}"
+                                  BorderThickness="0" CornerRadius="6"
+                                  VerticalContentAlignment="Center"
+                                  SelectionChanged="ModeCombo_OnSelectionChanged"
+                                  ToolTip.Tip="切换显示的内容" />
+                        <Button Name="CollapseButton" Classes="icon" Content="—"
+                                Click="Collapse_OnClick"
+                                ToolTip.Tip="收起成小按钮" />
+                    </StackPanel>
+                </Grid>
+
+                <!-- ===== 内容区：当前卡片由呈现模式填充；两侧 « » 翻页按钮仅滑动模式显示 ===== -->
+                <Grid Grid.Row="1">
+                    <ContentControl Name="CardHost" />
+                    <Button Name="SwipePrevButton" Classes="swipeNav" Content="«"
+                            HorizontalAlignment="Left" Margin="2,0,0,0"
+                            IsVisible="False" Click="SwipeNav_OnClick" Tag="-1"
+                            ToolTip.Tip="上一张" />
+                    <Button Name="SwipeNextButton" Classes="swipeNav" Content="»"
+                            HorizontalAlignment="Right" Margin="0,0,2,0"
+                            IsVisible="False" Click="SwipeNav_OnClick" Tag="1"
+                            ToolTip.Tip="下一张" />
+                </Grid>
+
+                <!-- ===== 滚动通知条（卡片共用，可在设置里关闭） ===== -->
+                <Border Grid.Row="2" Name="TickerHost" IsVisible="False"
+                        Height="16" Margin="12,0,12,2" ClipToBounds="True">
+                    <TextBlock Name="TickerText" Text=""
+                               FontSize="{DynamicResource SidebarFontClock}"
+                               Foreground="{DynamicResource SidebarSubtleBrush}" />
+                </Border>
+
+                <!-- ===== 底部：状态提示 ===== -->
+                <Grid Grid.Row="3" Margin="12,0,12,7">
+                    <TextBlock Name="StatusText"
+                               Text="拖动窗口边缘调整大小"
+                               FontSize="{DynamicResource SidebarFontClock}" HorizontalAlignment="Right"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource SidebarSubtleBrush}" />
+                </Grid>
+            </Grid>
+        </Border>
+
+        <!-- ===== 通用弹层：卡片内表单（内容由 SheetService 填充） ===== -->
+        <Grid Name="SheetHost" IsVisible="False" Background="#66000000"
+              PointerPressed="SheetBackdrop_OnPointerPressed">
+            <Border Name="SheetCard"
+                    Margin="10"
+                    Background="{DynamicResource SidebarBackgroundBrush}"
+                    BorderBrush="{DynamicResource SidebarBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="12"
+                    BoxShadow="0 10 30 0 #55000000">
+                <Grid RowDefinitions="Auto,*,Auto" Margin="14,12,14,12">
+                    <TextBlock Name="SheetTitle" Text="设置" FontSize="{DynamicResource SidebarFontLarge}" FontWeight="SemiBold"
+                               Foreground="{DynamicResource SidebarForegroundBrush}" />
+                    <ScrollViewer Grid.Row="1" Margin="0,10" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Name="SheetBody" Spacing="6" />
+                    </ScrollViewer>
+                    <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto,Auto">
+                        <Button Name="SheetExtraButton" Classes="pill" Content=""
+                                IsVisible="False" Click="SheetExtra_OnClick" />
+                        <Button Grid.Column="2" Name="SheetCancelButton" Classes="pill" Content="取消"
+                                Click="SheetCancel_OnClick" Margin="0,0,6,0" />
+                        <Button Grid.Column="3" Name="SheetOkButton" Classes="pill" Content="保存"
+                                Background="{DynamicResource AccentBrush}" Foreground="White"
+                                Click="SheetOk_OnClick" />
+                    </Grid>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ===== 用于调整窗口大小的透明手柄（无边框窗口需要自己实现） ===== -->
+        <Border Tag="West" Width="5" HorizontalAlignment="Left" Background="Transparent"
+                Cursor="SizeWestEast" PointerPressed="ResizeGrip_OnPointerPressed" />
+        <Border Tag="East" Width="5" HorizontalAlignment="Right" Background="Transparent"
+                Cursor="SizeWestEast" PointerPressed="ResizeGrip_OnPointerPressed" />
+        <Border Tag="North" Height="5" VerticalAlignment="Top" Background="Transparent"
+                Cursor="SizeNorthSouth" PointerPressed="ResizeGrip_OnPointerPressed" />
+        <Border Tag="South" Height="5" VerticalAlignment="Bottom" Background="Transparent"
+                Cursor="SizeNorthSouth" PointerPressed="ResizeGrip_OnPointerPressed" />
+        <Border Tag="NorthWest" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Top"
+                Background="Transparent" Cursor="TopLeftCorner" PointerPressed="ResizeGrip_OnPointerPressed" />
+        <Border Tag="NorthEast" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Top"
+                Background="Transparent" Cursor="TopRightCorner" PointerPressed="ResizeGrip_OnPointerPressed" />
+        <Border Tag="SouthWest" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                Background="Transparent" Cursor="BottomLeftCorner" PointerPressed="ResizeGrip_OnPointerPressed" />
+        <Border Tag="SouthEast" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Background="Transparent" Cursor="BottomRightCorner" PointerPressed="ResizeGrip_OnPointerPressed" />
+    </Grid>
+</Window>

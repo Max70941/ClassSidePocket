@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <!-- ClassIsland 2.1.0 是 net8.0 + Avalonia 11.3（2.1.1 起才跳到 net10 + Avalonia 12），
+             这里对齐 2.1.0 以保证在 2.0.x / 2.1.0 宿主上都能加载（红线：重构期间禁止升级） -->
+        <TargetFramework>net8.0</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <LangVersion>latest</LangVersion>
+        <RootNamespace>ClassSidePocket</RootNamespace>
+        <AssemblyName>ClassSidePocket</AssemblyName>
+
+        <!-- 允许在非 Windows 机器上编译这个 Windows 目标框架 -->
+        <EnableWindowsTargeting>true</EnableWindowsTargeting>
+
+        <!-- 插件面向的 ClassIsland 版本，与 manifest.yml 的 apiVersion 保持一致 -->
+        <ClassIslandPluginSdkVersion>2.1.0</ClassIslandPluginSdkVersion>
+
+        <!-- 本插件只有一个带参数构造函数的窗口，不通过 avres:// URI 运行时加载，可忽略此提示 -->
+        <NoWarn>$(NoWarn);AVLN3001;CA1416</NoWarn>
+
+        <!-- 协议：GPL-3.0-only，与 ClassIsland 本体一致（作为宿主的衍生作品随宿主协议） -->
+        <PackageLicenseExpression>GPL-3.0-only</PackageLicenseExpression>
+
+        <!-- verification/ 是无头回归测试工程（0.10.3-dev）：SDK 的 **/*.cs glob 只排除根级
+             bin/obj，不排除子目录的 obj——pockettest/obj 里生成的 AssemblyInfo 会被编进
+             主程序集导致 CS0579 重复 attribute，这里整目录排除（也不随 CIPX 打包） -->
+        <DefaultItemExcludes>$(DefaultItemExcludes);verification/**</DefaultItemExcludes>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <!-- 运行时程序集由 ClassIsland 本体提供，因此排除 runtime / native 资源 -->
+        <PackageReference Include="ClassIsland.PluginSdk" Version="$(ClassIslandPluginSdkVersion)">
+            <ExcludeAssets>runtime; native</ExcludeAssets>
+        </PackageReference>
+
+        <!-- 读取 .ico / exe / 文档类型的系统图标，只在 Windows 上调用 -->
+        <PackageReference Include="System.Drawing.Common" Version="8.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Update="manifest.yml">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+        <None Update="README.md">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+        <None Update="icon.png">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+        <!-- LICENSE 必须出现在 cipx 根层：README 的 [GPL-3.0](LICENSE) 链接与 GPL 源码提供义务都指向它 -->
+        <None Update="LICENSE">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+
+</Project>

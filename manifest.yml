@@ -1,0 +1,19 @@
+# 插件清单文件（YAML 格式）
+# 字段说明：https://docs.classisland.tech/dev/plugins/create-project.html#插件清单文件
+#
+# 0.10-dev：由 ClassIsland.Sidebar 重构而来（cards + pocket 架构）。
+# id 变更后，配置目录换成 Plugins/ClassSidePocket/；首启会自动从
+# 旧目录 Plugins/ClassIsland.Sidebar/ 导入 Settings.json 并完成 5 → 6 迁移，
+# 旧目录原样保留作回滚备份。
+
+id: ClassSidePocket
+name: ClassSidePocket
+icon: icon.png
+description: 可拖动、可缩放的桌面卡片面板（原浮动侧边栏），集成时间、快捷方式、控制面板、AI 问答、通知事项、课表六张卡片，支持呈现模式切换、天气同步、下课提示与即时生效的设置分组。
+entranceAssembly: "ClassSidePocket.dll"
+url: https://github.com/Max70941
+author: Max70941
+version: 0.10.6-dev
+apiVersion: 2.1.0
+supportedOSPlatforms:
+  - Windows

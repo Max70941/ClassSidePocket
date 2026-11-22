@@ -1,0 +1,622 @@
+using System;
+using System.Collections.Generic;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
+using ClassSidePocket.Cards;
+using ClassSidePocket.Models;
+using ClassSidePocket.Messaging;
+using ClassSidePocket.PresentationModes;
+using ClassSidePocket.Shell.Bridge;
+using ClassSidePocket.Shell.DisplayPolicy;
+using ClassSidePocket.Shell.Drag;
+using ClassSidePocket.Shell.Layer;
+using ClassSidePocket.Shell.Position;
+using ClassSidePocket.Shell.Sheet;
+
+
+namespace ClassSidePocket.Views;
+
+/// <summary>
+/// ClassSidePocket 主窗口：无边框、可拖动、可调整大小的桌面卡片面板。
+/// 卡片内容由呈现模式填充（normal / swipe 已实装，其余 key 由防御逻辑回落 normal）。
+/// </summary>
+public partial class PocketWindow : Window, IShellSurface, IPresentationHost
+{
+    // 每秒刷新卡片（时钟、AI 解锁）与 Z 序
+    private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    // 拖动 / 缩放结束后再保存，避免频繁写文件
+    private readonly DispatcherTimer _settleTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    // 动画帧（约 50ms）：通知滚动 / 打字机 + 通知条。仅在有通知事项时运行。
+    private readonly DispatcherTimer _animationTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    // 启动稳定期（0.10.1，ATI 同款）：窗口打开 1s 内的位置可能是 HWND 级联位 /
+    // 测量重定位 / 管理器钳制的瞬态值，期间不落盘；到点补报一次治「重启跳错位」
+    private readonly DispatcherTimer _warmupTimer =
+        new() { Interval = TimeSpan.FromMilliseconds(SaveGate.WarmupMilliseconds) };
+
+    private readonly PocketPlugin _plugin;
+    private readonly PocketBus _bus = new();
+    private readonly CardRegistry _registry;
+    private readonly Dictionary<string, ICard> _cardMap = new();
+
+    private readonly DisplayPolicyService _displayPolicy;
+    private readonly LayerService _layer;
+    private readonly PositionStore _position;
+
+    private IPresentationMode? _presentationMode;
+    private bool _ready;
+
+    /// <summary>通用弹层服务（卡片与窗口共用）。</summary>
+    public SheetService Sheets { get; }
+
+    /// <summary>收起态小图标的手动拖动手势状态机（Pointer 三件套的纯逻辑部分）。</summary>
+    private readonly CollapsedDragGesture _drag = new();
+
+    public PocketWindow(PocketPlugin plugin)
+    {
+        _plugin = plugin;
+        InitializeComponent();
+
+        // ---- 卡片注册：顺序即下拉框顺序，LegacyIndex 与 0.9.x 的 Mode 编号一致 ----
+        var sheets = new SheetService(this);
+        Sheets = sheets;
+        _displayPolicy = new DisplayPolicyService(
+            () => _plugin.Settings, () => this,
+            onShown: ApplyWindowLayer,        // 显示后当场校正层级：置底不再闪现在课件前面（0.10.3-dev）
+            isBusy: () => _drag.IsDragging);  // 拖动进行中不执行上课隐藏，拖完由轮询补上
+        _layer = new LayerService(() => _plugin.Settings, () => this);
+        _position = new PositionStore(() => _plugin.Settings, () => this,
+            () => _plugin.SaveSettings(), _bus);
+
+        CardContext MakeContext() => new()
+        {
+            Plugin = _plugin,
+            Bus = _bus,
+            Sheets = sheets,
+            DisplayPolicy = _displayPolicy,
+            SetStatus = SetStatus,
+            GetStatus = () => StatusText.Text ?? "",
+            GetBrush = GetBrush,
+            GetFontSize = GetFontSize
+        };
+
+        // 每张卡片一个上下文实例（当前字段都是静态读设置，共享也安全；留独立构造给未来多实例）
+        ICard[] cards =
+        {
+            new TimeCard(MakeContext()),
+            new ShortcutsCard(MakeContext()),
+            new PanelCard(MakeContext()),
+            new AiCard(MakeContext()),
+            new NoticesCard(MakeContext()),
+            new TimetableCard(MakeContext())
+        };
+        _registry = new CardRegistry(cards);
+        foreach (var card in cards)
+        {
+            _cardMap[card.Id] = card;
+        }
+
+        // ---- 订阅总线 ----
+        _bus.Subscribe<FeatureTogglesChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
+        {
+            _presentationMode?.RefreshLocks();
+            ApplySizeForCurrentMode();
+        }));
+        _bus.Subscribe<NoticesChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
+        {
+            UpdateAnimationTimerState();
+            RefreshTickerText();
+        }));
+        // 几何变化广播给设置页（同步 X / Y / 宽 / 高输入框）
+        _bus.Subscribe<WindowBoundsChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
+        {
+            _plugin.SaveSettings();
+            _plugin.NotifyBoundsChanged();
+        }));
+
+        ApplyWindowLayer();
+
+        // OnLoaded 里设置的位置在某些情况下会被窗口管理器覆盖（表现为重启后跳到左上角），
+        // 窗口真正打开后再补一次，双保险
+        Opened += (_, _) => Dispatcher.UIThread.Post(_position.EnsureRestoredPosition, DispatcherPriority.Loaded);
+        Resized += OnResized;
+        PositionChanged += OnPositionChanged;
+        _settleTimer.Tick += OnSettleTimerTick;
+        _warmupTimer.Tick += OnWarmupTimerTick;
+        _clockTimer.Tick += OnClockTick;
+        _animationTimer.Tick += OnAnimationTick;
+
+        // 渐显动画（0.10.5-dev）：启用时构造期就压到 0，避免 Show 首帧闪白再跳回
+        if (_plugin.Settings.EnableShowAnimation)
+        {
+            Opacity = 0;
+        }
+
+        InitTicker();
+    }
+
+    private void OnClockTick(object? sender, EventArgs e) => Tick();
+
+    private void OnWarmupTimerTick(object? sender, EventArgs e)
+    {
+        _warmupTimer.Stop();
+        _position.ArmAfterWarmup();
+    }
+
+    #region IShellSurface
+
+    Grid IShellSurface.SheetHost => SheetHost;
+    TextBlock IShellSurface.SheetTitle => SheetTitle;
+    StackPanel IShellSurface.SheetBody => SheetBody;
+    Button IShellSurface.SheetOkButton => SheetOkButton;
+    Button IShellSurface.SheetCancelButton => SheetCancelButton;
+    Button IShellSurface.SheetExtraButton => SheetExtraButton;
+    TextBlock IShellSurface.StatusText => StatusText;
+
+    /// <summary>
+    /// 解析主题画刷：先查窗口自己的资源（主题画刷都定义在这里），再退回应用级资源。
+    /// </summary>
+    public IBrush GetBrush(string key)
+    {
+        if (this.TryGetResource(key, ActualThemeVariant, out var local) && local is IBrush localBrush)
+        {
+            return localBrush;
+        }
+
+        var app = Application.Current;
+        if (app is not null &&
+            app.TryGetResource(key, app.ActualThemeVariant, out var value) &&
+            value is IBrush brush)
+        {
+            return brush;
+        }
+
+        return Brushes.Gray;
+    }
+
+    public double GetFontSize(string key)
+        => Resources.TryGetValue(key, out var value) && value is double d ? d : 12;
+
+    public void SetStatus(string text) => StatusText.Text = text;
+
+    #endregion
+
+    #region IPresentationHost
+
+    ContentControl IPresentationHost.CardHost => CardHost;
+    ComboBox IPresentationHost.ModeCombo => ModeCombo;
+    Control IPresentationHost.SwipePrevButton => SwipePrevButton;
+    Control IPresentationHost.SwipeNextButton => SwipeNextButton;
+    PocketSettings IPresentationHost.Settings => _plugin.Settings;
+    PocketBus IPresentationHost.Bus => _bus;
+    bool IPresentationHost.IsCollapsed => _collapsed;
+
+    void IPresentationHost.SaveSettings() => _plugin.SaveSettings();
+
+    void IPresentationHost.SetStatus(string text) => SetStatus(text);
+
+    void IPresentationHost.OnCardShown(ICard card)
+    {
+        ApplySizeForCurrentMode();
+        UpdateTickerVisibility();
+        UpdateAnimationTimerState();
+    }
+
+    #endregion
+
+    #region 生命周期
+
+    protected override void OnLoaded(RoutedEventArgs e)
+    {
+        base.OnLoaded(e);
+
+        // 先还原收起状态与尺寸，再套用外观（背景图层要根据收起状态决定显不显示）
+        _collapsed = _plugin.Settings.IsCollapsed;
+        _position.Restore(_collapsed, CollapsedSize);
+        RestoreExpandedBounds();
+        ApplyAppearance();
+        ApplyCollapsedVisual();
+
+        // 显示渐显动画（0.10.5-dev）：构造时置 0，加载完淡入；托盘「显示」复用窗口时也会再放
+        PlayShowFade();
+
+        // 启动位置周期校正（0.10.4-dev，ATI 思路）：前几秒 WM/宿主可能多次覆盖启动位置
+        _position.BeginStartupCorrection();
+
+        _ready = true;
+
+        AttachPresentationMode();
+        _displayPolicy.Start();
+
+        _clockTimer.Start();
+        _animationTimer.Start();
+        UpdateAnimationTimerState();
+        _warmupTimer.Start();
+
+        Tick();
+    }
+
+    // 显示渐显（0.10.5-dev）：透明度 0 → 1，约 0.4s；设置里可关。
+    // Avalonia 11 没有 IsVisibleChanged 事件，重新显示由 PocketPlugin.ShowPocket 显式触发。
+    public void PlayShowFade()
+    {
+        if (!_plugin.Settings.EnableShowAnimation)
+        {
+            Opacity = 1;
+            return;
+        }
+
+        _showFadeStart = DateTime.Now;
+        if (_showFadeTimer is null)
+        {
+            _showFadeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+            _showFadeTimer.Tick += (_, _) =>
+            {
+                if (_showFadeTimer is null)
+                {
+                    return;
+                }
+
+                // SwipeMotion.Ease 同款缓动曲线，保持插件动画手感一致
+                var progress = SwipeMotion.Ease(
+                    (DateTime.Now - _showFadeStart).TotalMilliseconds / ShowFadeDuration.TotalMilliseconds);
+                Opacity = progress;
+                if (progress >= 1)
+                {
+                    Opacity = 1;
+                    _showFadeTimer.Stop();
+                }
+            };
+        }
+
+        Opacity = 0;
+        _showFadeTimer.Start();
+    }
+
+    private static readonly TimeSpan ShowFadeDuration = TimeSpan.FromMilliseconds(400);
+    private DispatcherTimer? _showFadeTimer;
+    private DateTime _showFadeStart;
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _clockTimer.Stop();
+        _settleTimer.Stop();
+        _animationTimer.Stop();
+        _warmupTimer.Stop();
+        _displayPolicy.Stop();
+
+        _presentationMode?.Detach();
+        foreach (var card in _registry.Cards)
+        {
+            card.OnShutdown();
+        }
+
+        // 关窗落盘不受稳定期限制（哪怕刚打开就关，也要把当前位置留下）
+        _position.ArmAfterWarmup();
+        SaveBounds();
+        base.OnClosed(e);
+    }
+
+    private void Tick()
+    {
+        // 置底模式：先查 Z 序，只有被顶上来了才压回去（盲发 SetWindowPos 会扰动
+        // 桌面图标和主程序，表现为周期性闪烁）。
+        // 拖动中跳过：拖动会激活窗口被 OS 提前，每秒压回一次 = 图标和桌面跟着
+        // 一起闪（0.10.1 修「拖动时闪」的关键一行）；松手 EndDragVisual 里补一次。
+        if (!_drag.IsDragging)
+        {
+            _layer.Reassert();
+        }
+
+        CurrentCard()?.OnTick();
+    }
+
+    #endregion
+
+    private ICard? CurrentCard()
+        => _presentationMode?.CurrentCardId is { } id && _cardMap.TryGetValue(id, out var card) ? card : null;
+
+    /// <summary>
+    /// 按 Settings.PresentationModeKey 挂载呈现模式。
+    /// 未实现的模式（swipe / multi）回落到普通卡片选择，绝不抛异常炸掉窗口。
+    /// </summary>
+    private void AttachPresentationMode()
+    {
+        var key = _plugin.Settings.PresentationModeKey;
+        IPresentationMode mode = key switch
+        {
+            "swipe" => new SwipeCardsMode(this, _registry),
+            "multi" => new MultiWindowMode(),
+            _ => new NormalStackMode(this, _registry)
+        };
+
+        if (!mode.IsAvailable)
+        {
+            // 预留模式还没实现：回落 normal，并把非法 / 超前的 key 修正回可用的
+            mode = new NormalStackMode(this, _registry);
+            _plugin.Settings.PresentationModeKey = "normal";
+            _plugin.SaveSettings();
+        }
+
+        _presentationMode = mode;
+        mode.Attach();
+    }
+
+    /// <summary>
+    /// 设置页切换呈现模式后调用：解除旧模式、挂新模式。
+    /// </summary>
+    public void ApplyPresentationMode()
+    {
+        if (_presentationMode is { } current && current.Key == _plugin.Settings.PresentationModeKey)
+        {
+            return;
+        }
+
+        _presentationMode?.Detach();
+        CardHost.Content = null;
+        _presentationMode = null;
+
+        AttachPresentationMode();
+        UpdateTickerVisibility();
+        UpdateAnimationTimerState();
+    }
+
+    #region 尺寸（紧凑 / 正常）
+
+    /// <summary>
+    /// 按当前卡片套用窗口尺寸。
+    /// 开了「最简大小模式」时，偏好紧凑的卡片（时间 / 通知）用 CompactWidth/CompactHeight，
+    /// 其它卡片始终用 Width/Height。
+    /// </summary>
+    /// <param name="force">
+    /// true = 设置页显式应用，跳过“不打断用户拖拽”的保护
+    /// （那个保护会连设置页改的尺寸一起挡掉，表现为改了数字窗口不动）。
+    /// </param>
+    public void ApplySizeForCurrentMode(bool force = false)
+    {
+        var card = CurrentCard();
+        if (_collapsed || !_ready || card is null)
+        {
+            return;
+        }
+
+        var settings = _plugin.Settings;
+        var compact = settings.CompactMode && card.PreferCompact;
+        // 完整课表卡：用课表专用尺寸（0.10-dev；简洁课表卡跟随主设置 / 最简大小）
+        var timetableFull = card.Id == "timetable";
+
+        // 窗口本身有 240×260 的下限，紧凑模式要放开
+        MinWidth = compact ? 160 : 240;
+        MinHeight = compact ? 120 : 260;
+
+        // 紧凑尺寸下标题和下拉框挤在一起，只保留下拉框
+        TitleLeftHost.IsVisible = !compact;
+
+        // 本来就不是紧凑态、目标也不是紧凑态、上次也不是课表专用尺寸时什么都不做，
+        // 避免打断用户刚拖出来的尺寸（此时还没写入配置）。
+        // 设置页显式应用（force）时必须跳过这层保护；
+        // 完整课表卡有自己的专用尺寸，切卡进入时也要应用；
+        // 从课表卡切回普通卡时（_timetableSizeActive = true）也要恢复主尺寸——
+        // 0.10.1 及以前这里早退，表现为「切到课表变大、切回来不缩回」。
+        if (!force && !compact && !timetableFull && !_compactActive && !_timetableSizeActive)
+        {
+            return;
+        }
+
+        _compactActive = compact;
+        _timetableSizeActive = timetableFull;
+
+        var targetWidth = timetableFull
+            ? Math.Clamp(settings.Timetable.TimetableWidth, 240, 1200)
+            : compact
+                ? Math.Clamp(settings.CompactWidth, 160, 1200)
+                : Math.Clamp(settings.Width, 240, 1200);
+        var targetHeight = timetableFull
+            ? Math.Clamp(settings.Timetable.TimetableHeight, 260, 1600)
+            : compact
+                ? Math.Clamp(settings.CompactHeight, 120, 1600)
+                : Math.Clamp(settings.Height, 260, 1600);
+
+        if (Math.Abs(Width - targetWidth) < 0.5 && Math.Abs(Height - targetHeight) < 0.5)
+        {
+            return;
+        }
+
+        // 右边缘保持不动，缩小后不会突然往屏幕中间跳
+        _position.ApplySizeKeepingRightEdge(targetWidth, targetHeight);
+
+        // 0.10.2：右缘保持策略可能把窗口留在屏外（变宽 / 从屏外缩小都可能），整窗拉回
+        _position.EnsureOnScreen(fullyVisible: true);
+    }
+
+    private bool _compactActive;
+
+    /// <summary>当前是否正在使用完整课表卡的专用尺寸（切回普通卡时要恢复主尺寸）。</summary>
+    private bool _timetableSizeActive;
+
+    #endregion
+
+    #region 窗口层级
+
+    /// <summary>
+    /// 按设置套用窗口层级：普通 / 置顶 / 置底。
+    /// </summary>
+    public void ApplyWindowLayer() => _layer.Apply();
+
+    #endregion
+
+    #region 窗口位置与大小
+
+    /// <summary>设置页改了 X / Y 之后，把窗口挪过去。</summary>
+    public void ApplyPositionFromSettings() => _position.ApplyFromSettings();
+
+    /// <summary>设置页改了位置模式 / 磁吸坐标后立即套用。</summary>
+    public void ApplyPositionMode() => _position.ApplyPositionFromSettings();
+
+    private void OnPositionChanged(object? sender, PixelPointEventArgs e)
+    {
+        // 0.10.2 正常态位置保险：窗口被外部 / 程序摆到屏外时整窗拉回
+        // （正常态标题栏不可拖，一旦出屏就再也拉不回来——「卡在右边」的来源）。
+        // 收起态有自己的拖动钳制（允许半露 40px），这里不管；拖动期也不管（0.10.1 抑制）。
+        // EnsureOnScreen 内部 SetPosition 会再触发本事件，第二次已在界内 no-op，无死循环。
+        if (_ready && !_collapsed && !_drag.IsDragging && !_position.IsSnapping)
+        {
+            _position.EnsureOnScreen(fullyVisible: true);
+        }
+
+        ScheduleSave();
+    }
+
+    private void OnResized(object? sender, WindowResizedEventArgs e) => ScheduleSave();
+
+    private void ScheduleSave()
+    {
+        // 拖动中不启动归位计时器：拖一半慢下来 250ms 就会把窗口吸到右缘，
+        // 继续拖又跳回（0.10.1 修「停一下就跳」）；松手 SaveBounds 统一收尾
+        if (!_ready || _position.IsSnapping || _drag.IsDragging)
+        {
+            return;
+        }
+
+        _settleTimer.Stop();
+        _settleTimer.Start();
+    }
+
+    private void OnSettleTimerTick(object? sender, EventArgs e)
+    {
+        _settleTimer.Stop();
+        SaveBounds();
+    }
+
+    /// <summary>
+    /// 按位置模式归位并落盘。收起态不写尺寸；紧凑态下拖拽的是「最简尺寸」，别覆盖正常尺寸。
+    /// </summary>
+    /// <param name="force">true = 用户拖动收尾，绕过启动稳定期立即落盘。</param>
+    public void SaveBounds(bool force = false)
+    {
+        _position.ApplyPositionMode();
+        // 0.10.6-dev 补：ApplyPositionMode 的两种模式都只保证 40px 半露口径——
+        // 自由模式 EnsureOnScreen 默认 fullyVisible=false，磁吸模式 SnapRight 的 y 上限
+        // 是 Bottom-40。展开态拖动松手若停在这两个口径上，窗口大半出屏且标题栏热区
+        // 跟着出屏，用户拖不回来。这里按形态二次钳制：展开整窗可见，收起保留半露手感。
+        _position.EnsureOnScreen(fullyVisible: !_collapsed);
+        if (_collapsed)
+        {
+            _position.Save(BoundsTarget.Skip, force);
+            return;
+        }
+
+        var compact = _compactActive && CurrentCard() is not null;
+        _position.Save(compact ? BoundsTarget.Compact : BoundsTarget.Normal, force);
+    }
+
+    /// <summary>从存档恢复展开态尺寸记录（启动时）。</summary>
+    private void RestoreExpandedBounds()
+    {
+        var s = _plugin.Settings;
+        _expandedWidth = Math.Max(240, s.IsCollapsed ? s.ExpandedWidth : s.Width);
+        _expandedHeight = Math.Max(260, s.IsCollapsed ? s.ExpandedHeight : s.Height);
+    }
+
+    /// <summary>
+    /// 显示策略三态的立即校正入口（设置页切换策略后调用）。
+    /// </summary>
+    public void ApplyDisplayPolicy() => _displayPolicy.Apply();
+
+    #endregion
+
+    #region 手势与弹层转发
+
+    /// <summary>
+    /// 标题栏不再用于拖动窗口（0.9.5 起位置由收起小图标拖动决定），
+    /// 右键任意位置打开模式下拉框。
+    /// </summary>
+    private void TitleBar_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        {
+            ModeCombo.IsDropDownOpen = true;
+            e.Handled = true;
+        }
+    }
+
+    private void ResizeGrip_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (sender is not Control { Tag: string tag } || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        var edge = tag switch
+        {
+            "West" => WindowEdge.West,
+            "East" => WindowEdge.East,
+            "North" => WindowEdge.North,
+            "South" => WindowEdge.South,
+            "NorthWest" => WindowEdge.NorthWest,
+            "NorthEast" => WindowEdge.NorthEast,
+            "SouthWest" => WindowEdge.SouthWest,
+            _ => WindowEdge.SouthEast
+        };
+
+        BeginResizeDrag(edge, e);
+        e.Handled = true;
+    }
+
+    private void ModeCombo_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        switch (_presentationMode)
+        {
+            case NormalStackMode normal:
+                normal.Combo_OnSelectionChanged(sender, e);
+                break;
+            case SwipeCardsMode swipe: // 0.10.3-dev：滑动模式下拉框同样可切卡（带滑入动画）
+                swipe.Combo_OnSelectionChanged(sender, e);
+                break;
+        }
+    }
+
+    /// <summary>滑动模式的 « / » 翻页按钮（0.10.4-dev），转发给当前滑动模式。</summary>
+    private void SwipeNav_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string raw } && int.TryParse(raw, out var direction))
+        {
+            (_presentationMode as SwipeCardsMode)?.NavStep(direction);
+        }
+    }
+
+    private void SheetOk_OnClick(object? sender, RoutedEventArgs e) => Sheets.Ok_OnClick();
+
+    private void SheetCancel_OnClick(object? sender, RoutedEventArgs e) => Sheets.Cancel_OnClick();
+
+    private void SheetExtra_OnClick(object? sender, RoutedEventArgs e) => Sheets.Extra_OnClick();
+
+    private void SheetBackdrop_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+        => Sheets.Backdrop_OnPointerPressed(e.Source);
+
+    #endregion
+
+    /// <summary>
+    /// 设置页改了面板 / 通知 / 时间等选项后，让卡片按新配置重建内容（立即生效）。
+    /// </summary>
+    public void ReloadSettings()
+    {
+        ApplyAppearance();
+        // 0.10.6-dev：重置通知失败冷却，让设置变更后立即重试（此前失败状态全无出口）
+        Services.Notifications.ClassIslandNotifier.Reset();
+        foreach (var card in _registry.Cards)
+        {
+            card.ReloadSettings();
+        }
+
+        UpdateTickerVisibility();
+        UpdateAnimationTimerState();
+        ApplySizeForCurrentMode();
+    }
+
+    /// <summary>设置页切换功能开关后刷新锁图标。</summary>
+    public void RefreshFeatureLocks() => _presentationMode?.RefreshLocks();
+}

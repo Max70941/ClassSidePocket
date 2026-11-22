@@ -1,0 +1,53 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.TimeCard">
+    <!-- 模式 1：时间（时:分:秒 + 年月日 + 星期 + 天气）。样式继承自 PocketWindow 的 Window.Styles -->
+    <Grid RowDefinitions="*,Auto" Margin="12,2,12,10">
+        <StackPanel VerticalAlignment="Center" Spacing="2">
+            <TextBlock Name="TimeClockText"
+                       Text="12:00:00"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center"
+                       FontWeight="SemiBold"
+                       FontSize="{DynamicResource SidebarFontClockTime}"
+                       Foreground="{DynamicResource SidebarForegroundBrush}" />
+            <TextBlock Name="TimeDateText"
+                       Text="2026年1月1日 星期四"
+                       HorizontalAlignment="Center"
+                       TextAlignment="Center"
+                       FontSize="{DynamicResource SidebarFontClockDate}"
+                       Foreground="{DynamicResource SidebarSubtleBrush}" />
+
+            <Border Name="WeatherCard" Classes="card" IsVisible="False"
+                    Padding="12,10" Margin="0,14,0,0">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <TextBlock Name="WeatherIconText" Text="☀️"
+                               FontSize="{DynamicResource SidebarFontClockWeather}"
+                               VerticalAlignment="Center" />
+                    <StackPanel Grid.Column="1" Margin="8,0,8,0" VerticalAlignment="Center">
+                        <TextBlock Name="WeatherText" Text=""
+                                   FontSize="{DynamicResource SidebarFontClockWeather}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource SidebarForegroundBrush}" />
+                        <TextBlock Name="WeatherDetailText" Text=""
+                                   FontSize="{DynamicResource SidebarFontTiny}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource SidebarSubtleBrush}" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="2" Name="WeatherTempText" Text=""
+                               FontSize="{DynamicResource SidebarFontClockWeather}"
+                               FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource SidebarForegroundBrush}" />
+                </Grid>
+            </Border>
+        </StackPanel>
+
+        <TextBlock Grid.Row="1" Name="TimeHintText"
+                   Text="天气跟随 ClassIsland 的天气设置"
+                   FontSize="{DynamicResource SidebarFontTiny}"
+                   HorizontalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource SidebarSubtleBrush}" />
+    </Grid>
+</UserControl>

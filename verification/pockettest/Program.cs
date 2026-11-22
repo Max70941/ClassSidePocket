@@ -1,0 +1,175 @@
+// ClassSidePocket 0.10.3-dev 无头逻辑测试（纯逻辑层，不依赖 UI 渲染）
+// 覆盖：SwipeMotion、CollapsedDragGesture（含 DPI 口径修复）、PocketGeometry、OobeProfiles
+using Avalonia;
+using ClassSidePocket.Models;
+using ClassSidePocket.Oobe;
+using ClassSidePocket.PresentationModes;
+using ClassSidePocket.Shell.Drag;
+using ClassSidePocket.Shell.Geometry;
+
+var passed = 0;
+var failed = 0;
+var group = "";
+
+void G(string name) { group = name; Console.WriteLine($"—— {name} ——"); }
+
+void T(string name, bool ok, string detail = "")
+{
+    if (ok) { passed++; Console.WriteLine($"  ✓ {name}"); }
+    else { failed++; Console.WriteLine($"  ✗ {name}  {detail}"); }
+}
+
+// ============ SwipeMotion（0.10.3 新增，纯数学）============
+G("SwipeMotion");
+T("Ease(0)=0, Ease(1)=1", SwipeMotion.Ease(0) == 0 && Math.Abs(SwipeMotion.Ease(1) - 1) < 1e-9);
+
+var monotonic = true;
+var prev = -1.0;
+for (var i = 0; i <= 20; i++)
+{
+    var v = SwipeMotion.Ease(i / 20.0);
+    if (v < prev) { monotonic = false; }
+    prev = v;
+}
+T("Ease 单调递增", monotonic);
+T("Ease(0.5) 快启动 (>0.5)", SwipeMotion.Ease(0.5) > 0.5, $"{SwipeMotion.Ease(0.5):0.000}");
+T("Ease 越界钳制", Math.Abs(SwipeMotion.Ease(-5) - 0) < 1e-9 && Math.Abs(SwipeMotion.Ease(5) - 1) < 1e-9);
+
+T("左滑=下一张(+1)", SwipeMotion.JudgeSwipe(-60, 0) == 1);
+T("右滑=上一张(-1)", SwipeMotion.JudgeSwipe(60, 0) == -1);
+T("位移不足不翻页", SwipeMotion.JudgeSwipe(-30, 0) == 0);
+T("纵向占优让路(课表滚动)", SwipeMotion.JudgeSwipe(-60, 80) == 0);
+T("横向占优触发", SwipeMotion.JudgeSwipe(-80, 30) == 1);
+T("滚轮向下=下一张", SwipeMotion.JudgeWheel(-1) == 1);
+T("滚轮向上=上一张", SwipeMotion.JudgeWheel(1) == -1);
+T("滚轮零位移忽略", SwipeMotion.JudgeWheel(0) == 0);
+T("下一张从右侧滑入", SwipeMotion.StartOffset(1, 300) == 300);
+T("上一张从左侧滑入", SwipeMotion.StartOffset(-1, 300) == -300);
+
+// ============ CollapsedDragGesture（收起/展开共用手势）============
+G("CollapsedDragGesture");
+
+var g = new CollapsedDragGesture();
+T("非左键不启动", !g.Begin(new PixelPoint(100, 100), new PixelPoint(90, 90), isLeftButton: false));
+
+g = new CollapsedDragGesture();
+T("左键启动", g.Begin(new PixelPoint(100, 100), new PixelPoint(90, 90), isLeftButton: true));
+T("未过 4px 阈值不动", g.Move(new PixelPoint(102, 101), 1.0, false, new PixelRect(0, 0, 1920, 1040), 320, 240) is null);
+
+// 核心公式：target = 指针屏幕位 − 按下偏移（按下偏移 = 100-90, 100-90 = 10,10）
+var moved = g.Move(new PixelPoint(160, 140), 1.0, false, new PixelRect(0, 0, 1920, 1040), 320, 240);
+T("公式: 指针−按下偏移", moved == new PixelPoint(150, 130), $"{moved}");
+T("HasMoved", g.HasMoved);
+T("End → Dragged", g.End() == CollapsedDragResult.Dragged);
+
+// 展开态复用：同一状态机，新 Begin 重置
+g = new CollapsedDragGesture();
+g.Begin(new PixelPoint(500, 60), new PixelPoint(420, 20), true); // 标题栏左侧按下
+var expanded = g.Move(new PixelPoint(380, 120), 1.25, false, new PixelRect(0, 0, 2400, 1300), 420, 300);
+T("展开态复用公式(scale=1.25)", expanded == new PixelPoint(300, 80), $"{expanded}");
+
+g = new CollapsedDragGesture();
+g.Begin(new PixelPoint(100, 100), new PixelPoint(90, 90), true);
+T("锁定位置不移动", g.Move(new PixelPoint(200, 200), 1.0, true, new PixelRect(0, 0, 1920, 1040), 320, 240) is null);
+
+g = new CollapsedDragGesture();
+g.Begin(new PixelPoint(100, 100), new PixelPoint(90, 90), true);
+g.End();
+System.Threading.Thread.Sleep(5);
+g.Begin(new PixelPoint(100, 100), new PixelPoint(90, 90), true);
+T("450ms 内两击=双击", g.End() == CollapsedDragResult.DoubleClicked);
+
+g = new CollapsedDragGesture();
+g.Begin(new PixelPoint(100, 100), new PixelPoint(90, 90), true);
+g.Cancel();
+T("Cancel 后不再拖", !g.IsDragging && g.Move(new PixelPoint(200, 200), 1.0, false, new PixelRect(0, 0, 1920, 1040), 320, 240) is null);
+
+// ============ PocketGeometry（含 scale=1.5 DPI 口径）============
+G("PocketGeometry");
+T("ToPixels 四舍五入", PocketGeometry.ToPixels(320, 1.25) == 400);
+T("KeepRightEdge 右缘不动", PocketGeometry.KeepRightEdge(new PixelPoint(1000, 200), 320, 240, 1.0) == new PixelPoint(1080, 200));
+
+var area = new PixelRect(0, 0, 1920, 1040);
+var clamped = PocketGeometry.ClampToScreen(new PixelPoint(1900, 500), 320, 240, 1.0, area);
+T("钳制: 窗口至少 40px 留在屏内", clamped.X == area.Right - 40, $"{clamped}");
+
+var halfOut = PocketGeometry.ClampToScreen(new PixelPoint(-300, 500), 320, 240, 1.0, area);
+T("半露口径: 左缘最多出屏 40px", halfOut.X == -320 + 40, $"{halfOut}");
+
+var full = PocketGeometry.ClampToScreen(new PixelPoint(-300, 500), 320, 240, 1.0, area, allowPartialEdge: false);
+T("整窗口径: 完全拉回", full.X == 0, $"{full}");
+
+// 0.10.6-dev 回归：整窗口径右缘必须减去整窗宽（此前写死 -40，320 宽的窗只露 40px）
+var fullRight = PocketGeometry.ClampToScreen(new PixelPoint(1900, 500), 320, 240, 1.0, area, allowPartialEdge: false);
+T("整窗口径: 右缘减整窗宽", fullRight.X == area.Right - 320, $"{fullRight}");
+
+// 0.10.6-dev 回归：整窗口径底缘必须减去整窗高（此前没有 height 参数）
+var fullBottom = PocketGeometry.ClampToScreen(new PixelPoint(500, 1100), 320, 240, 1.0, area, allowPartialEdge: false);
+T("整窗口径: 底缘减整窗高", fullBottom.Y == area.Bottom - 240, $"{fullBottom}");
+
+// 收起态口径不变：底缘保留 40px 半露
+var halfBottom = PocketGeometry.ClampToScreen(new PixelPoint(500, 1100), 320, 240, 1.0, area);
+T("收起口径: 底缘保留 40px", halfBottom.Y == area.Bottom - 40, $"{halfBottom}");
+
+// DPI 修复回归：scale=1.5 时 40px 半露口径不再被放大
+var halfHi = PocketGeometry.ClampToScreen(new PixelPoint(-500, 500), 320, 240, 1.5, area);
+var expectMinX = -PocketGeometry.ToPixels(320, 1.5) + 40;
+T("scale=1.5 半露口径精确", halfHi.X == expectMinX, $"{halfHi} vs {expectMinX}");
+
+var snapped = PocketGeometry.SnapRight(new PixelPoint(500, 300), 320, 1.0, area, 0, -1);
+T("磁吸右缘: 12px 边距", snapped.X == 1920 - 320 - 12, $"{snapped}");
+
+var def = PocketGeometry.DefaultPosition(320, 460, 1.0, area);
+T("默认位置: 右缘居中", def == new PixelPoint(1920 - 320 - 12, (1040 - 460) / 2), $"{def}");
+
+// ============ OobeProfiles（0.10.5-dev，OOBE 档位预设）============
+G("OobeProfiles");
+T("KeyOf/TryParse 往返",
+  OobeProfiles.KeyOf(OobeProfile.Light) == "light"
+  && OobeProfiles.KeyOf(OobeProfile.Standard) == "standard"
+  && OobeProfiles.KeyOf(OobeProfile.Full) == "full"
+  && OobeProfiles.TryParse("light", out var p1) && p1 == OobeProfile.Light
+  && OobeProfiles.TryParse("standard", out var p2) && p2 == OobeProfile.Standard
+  && OobeProfiles.TryParse("full", out var p3) && p3 == OobeProfile.Full);
+T("预留 launcher key 解析为完整态",
+  OobeProfiles.TryParse("launcher", out var p4) && p4 == OobeProfile.Full);
+T("非法 key 返回 false", !OobeProfiles.TryParse("xxx", out _));
+
+var lightS = new PocketSettings();
+OobeProfiles.Apply(OobeProfile.Light, lightS);
+T("轻量态: 通知/时间/控制面板三卡",
+  lightS.Features.Clock && lightS.Features.Notices && lightS.Features.Panel
+  && !lightS.Features.Shortcuts && !lightS.Features.Ai && !lightS.Features.Timetable);
+T("轻量态: 置底 + 上课隐藏 + 普通模式",
+  lightS.Layer == 2 && lightS.DisplayMode == 2 && lightS.PresentationModeKey == "normal");
+
+var stdS = new PocketSettings();
+OobeProfiles.Apply(OobeProfile.Standard, stdS);
+T("标准态: 轻量 + 课表，无 AI/快捷",
+  stdS.Features.Timetable && stdS.Features.Clock && stdS.Features.Notices
+  && stdS.Features.Panel && !stdS.Features.Shortcuts && !stdS.Features.Ai);
+T("标准态: 置底 + 跟随主界面", stdS.Layer == 2 && stdS.DisplayMode == 1);
+
+var fullS = new PocketSettings();
+OobeProfiles.Apply(OobeProfile.Full, fullS);
+T("完整态: 全卡开启", fullS.Features.Clock && fullS.Features.Notices && fullS.Features.Panel
+  && fullS.Features.Timetable && fullS.Features.Shortcuts && fullS.Features.Ai);
+T("完整态: 滑动卡包 + 层级渐变 + 常显 + 置顶",
+  fullS.PresentationModeKey == "swipe" && fullS.SwipeLayeredGradient
+  && fullS.DisplayMode == 0 && fullS.Layer == 1);
+
+// Apply 只动档位语义字段，不动用户数据
+var userS = new PocketSettings { Left = 135, Top = 246, Width = 480, Height = 600 };
+userS.Notices.Add(new NoticeItem { Text = "明天带跳绳" });
+OobeProfiles.Apply(OobeProfile.Full, userS);
+T("Apply 不动位置与尺寸", userS.Left == 135 && userS.Top == 246 && userS.Width == 480 && userS.Height == 600);
+T("Apply 不动通知列表", userS.Notices.Count == 1 && userS.Notices[0].Text == "明天带跳绳");
+
+// Apply 幂等：同一档重复应用结果一致
+OobeProfiles.Apply(OobeProfile.Full, fullS);
+T("Apply 幂等", fullS.Layer == 1 && fullS.PresentationModeKey == "swipe" && fullS.Features.Ai);
+
+// ============ 结果 ============
+Console.WriteLine();
+Console.WriteLine($"==== {passed} 通过 / {failed} 失败 ====");
+return failed == 0 ? 0 : 1;

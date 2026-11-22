@@ -1,0 +1,11 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.TimetableCard">
+    <!-- 课表卡：完整 / 简洁两种视图由 code-behind 动态构建，axaml 只提供滚动容器 -->
+    <!-- 视图自带表头（课表名 / 空态），所以这里不再放标题行 -->
+    <ScrollViewer Margin="12,4,12,10"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Name="ListHost" />
+    </ScrollViewer>
+</UserControl>

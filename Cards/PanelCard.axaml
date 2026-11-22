@@ -1,0 +1,18 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.PanelCard">
+    <!-- 模式 3：控制面板（ClassIsland 功能入口列表，代码填充） -->
+    <Grid RowDefinitions="*,Auto" Margin="8,2,8,10">
+        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Name="PanelList" Spacing="1" />
+        </ScrollViewer>
+        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="4,8,4,0">
+            <TextBlock Name="PanelHintText" VerticalAlignment="Center" FontSize="{DynamicResource SidebarFontTiny}"
+                       Text="点条目直接打开"
+                       Foreground="{DynamicResource SidebarSubtleBrush}" />
+            <Button Grid.Column="1" Classes="pill" Content="自定义"
+                    Click="EditPanelActions_OnClick" />
+        </Grid>
+    </Grid>
+</UserControl>

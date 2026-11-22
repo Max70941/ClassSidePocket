@@ -1,0 +1,81 @@
+namespace ClassSidePocket.Models;
+
+/// <summary>
+/// AI 问答的解锁方式。
+/// </summary>
+public enum AiUnlockMode
+{
+    /// <summary>不锁，切到 AI 问答就能直接用。</summary>
+    None = 0,
+
+    /// <summary>用管理密码解锁（和插件设置的管理密码是同一个）。</summary>
+    SameAsAdmin = 1,
+
+    /// <summary>用一个单独设置的六位 PIN 解锁。</summary>
+    CustomPin = 2
+}
+
+/// <summary>
+/// 兼容 OpenAI Chat Completions 格式的 AI 连接配置。
+/// </summary>
+public class AiConfig
+{
+    /// <summary>完整的对话接口地址，例如 https://api.deepseek.com/chat/completions。</summary>
+    public string Endpoint { get; set; } = "https://api.deepseek.com/chat/completions";
+
+    public string ApiKey { get; set; } = "";
+
+    public string Model { get; set; } = "deepseek-chat";
+
+    /// <summary>系统提示词。</summary>
+    public string SystemPrompt { get; set; } = "你是挂在 ClassIsland 桌面侧边栏里的学习助手，回答要简短、直接、口语化。";
+
+    /// <summary>
+    /// 是否跟随 AIIsland 插件：开启后每次请求都实时读取 AIIsland 的 aisettings.json，
+    /// 用它的接口地址、Key 和模型，本地填写的值只作备用。
+    /// </summary>
+    public bool FollowAiIsland { get; set; }
+
+    /// <summary>单日 token 上限，0 表示不限制。</summary>
+    public int DailyTokenLimit { get; set; } = 20000;
+
+    /// <summary>每月 token 上限，0 表示不限制。</summary>
+    public int MonthlyTokenLimit { get; set; } = 300000;
+
+    /// <summary>
+    /// 旧版的「AI 设置密码」，升级后迁移到 <see cref="PocketSettings.AdminPasswordHash"/>。
+    /// 仅为兼容旧配置保留，新代码不再写入。
+    /// </summary>
+    public string PasswordHash { get; set; } = "";
+
+    /// <summary>
+    /// AI 问答的解锁方式。
+    /// </summary>
+    public AiUnlockMode UnlockMode { get; set; } = AiUnlockMode.None;
+
+    /// <summary>
+    /// <see cref="AiUnlockMode.CustomPin"/> 时使用的六位 PIN 哈希。
+    /// </summary>
+    public string QuestionPinHash { get; set; } = "";
+
+    /// <summary>
+    /// 解锁后多少分钟内有效，到点自动重新上锁。0 表示本次运行内一直有效。
+    /// </summary>
+    public int UnlockMinutes { get; set; } = 10;
+}
+
+/// <summary>
+/// AI 的 token 用量。"日"和"月"跨期后会自动归零。
+/// </summary>
+public class AiUsage
+{
+    /// <summary>记录所属日期，格式 yyyy-MM-dd。</summary>
+    public string Day { get; set; } = "";
+
+    public int DayTokens { get; set; }
+
+    /// <summary>记录所属月份，格式 yyyy-MM。</summary>
+    public string Month { get; set; } = "";
+
+    public int MonthTokens { get; set; }
+}

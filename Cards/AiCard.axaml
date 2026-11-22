@@ -1,0 +1,62 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.AiCard">
+    <!-- 模式 4：AI 助手 -->
+    <Grid RowDefinitions="Auto,*,Auto" Margin="12,2,12,10">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <TextBlock Name="AiStatusText" Text="未配置" FontSize="{DynamicResource SidebarFontTiny}"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource SidebarSubtleBrush}" />
+            <Button Grid.Column="1" Name="AiSettingsButton" Classes="pill" Content="设置"
+                    Click="ToggleAiConfig_OnClick" />
+        </Grid>
+
+        <Grid Grid.Row="1" Margin="0,8">
+            <ScrollViewer Name="AiChatScroll" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Name="AiChatPanel" Spacing="6" />
+            </ScrollViewer>
+
+            <!-- 设了 PIN 且还没解锁时盖住聊天区 -->
+            <Border Name="AiLockPanel" IsVisible="False"
+                    Background="{DynamicResource CardBrush}" CornerRadius="10"
+                    Padding="14" VerticalAlignment="Center">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="AI 问答已加锁"
+                               FontSize="{DynamicResource SidebarFontNormal}"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource SidebarForegroundBrush}" />
+                    <TextBlock Name="AiLockHintText" Text="输入六位 PIN 后使用"
+                               FontSize="{DynamicResource SidebarFontTiny}"
+                               TextWrapping="Wrap" TextAlignment="Center"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource SidebarSubtleBrush}" />
+                    <TextBox Name="AiPinBox" MaxLength="6" MinHeight="30"
+                             FontSize="{DynamicResource SidebarFontNormal}"
+                             PasswordChar="●"
+                             HorizontalContentAlignment="Center"
+                             Watermark="••••••"
+                             KeyDown="AiPinBox_OnKeyDown" />
+                    <Button Name="AiUnlockButton" Content="解锁"
+                            HorizontalAlignment="Stretch"
+                            Click="AiUnlock_OnClick" />
+                    <TextBlock Name="AiLockErrorText" Text=""
+                               FontSize="{DynamicResource SidebarFontTiny}"
+                               TextAlignment="Center"
+                               HorizontalAlignment="Center"
+                               Foreground="#FFE04040" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto">
+            <TextBox Name="AiInputBox" Watermark="问点什么…" AcceptsReturn="True"
+                     MaxHeight="72" MinHeight="30" FontSize="{DynamicResource SidebarFontNormal}"
+                     KeyDown="AiInput_OnKeyDown" />
+            <Button Grid.Column="1" Name="AiSendButton" Classes="pill" Content="发送"
+                    Click="AiSend_OnClick" Margin="6,0,0,0" VerticalAlignment="Bottom" />
+            <Button Grid.Column="2" Name="AiStopButton" Classes="pill" Content="停止"
+                    IsVisible="False"
+                    Click="AiStop_OnClick" Margin="6,0,0,0" VerticalAlignment="Bottom" />
+        </Grid>
+    </Grid>
+</UserControl>

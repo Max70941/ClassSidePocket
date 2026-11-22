@@ -1,0 +1,162 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClassSidePocket.Views.OobeWindow"
+        Width="620" Height="430" CanResize="False"
+        SystemDecorations="None"
+        WindowStartupLocation="CenterScreen"
+        Title="ClassSidePocket 首次设置"
+        FontSize="13">
+
+    <Window.Styles>
+        <!-- Hello 轮播：淡入淡出 -->
+        <Style Selector="TextBlock.hello">
+            <Setter Property="FontSize" Value="46" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.3" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <!-- 品牌区 / 按钮浮现：淡入 + 轻微上浮 -->
+        <Style Selector="StackPanel.fadeIn">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="RenderTransform" Value="translateY(14px)" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.45" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.45" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <!-- 页面切换：淡入 -->
+        <Style Selector="Panel.page">
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="0:0:0.25" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <!-- 档位选择卡 -->
+        <Style Selector="RadioButton.profileCard">
+            <Setter Property="Padding" Value="12,10" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Background" Value="#14FFFFFF" />
+            <Setter Property="CornerRadius" Value="10" />
+        </Style>
+        <Style Selector="RadioButton.profileCard:pointerover /template/ Border#RootBorder">
+            <Setter Property="Background" Value="#24FFFFFF" />
+        </Style>
+        <Style Selector="RadioButton.profileCard:checked /template/ Border#RootBorder">
+            <Setter Property="BorderBrush" Value="#4CC2FF" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="Background" Value="#1A4CC2FF" />
+        </Style>
+        <Style Selector="Button.primary">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="18,0" />
+            <Setter Property="CornerRadius" Value="8" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+    </Window.Styles>
+
+    <Border Name="BaseBorder" CornerRadius="12" Background="#1E1E24">
+        <Grid RowDefinitions="Auto,*,Auto" Margin="26,18,26,22">
+
+            <!-- 顶栏：标题 + 关闭 -->
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                <TextBlock Text="ClassSidePocket · 首次设置" FontSize="12" Opacity="0.55"
+                           VerticalAlignment="Center" />
+                <Button Grid.Column="1" Name="CloseButton" Content="✕" Classes="mini"
+                        Padding="8,2" FontSize="12" Click="Close_OnClick"
+                        HorizontalAlignment="Right" />
+            </Grid>
+
+            <!-- ===== 页 1：欢迎（iOS 式开场）===== -->
+            <Panel Grid.Row="1" Name="WelcomePage" Classes="page">
+                <TextBlock Name="HelloText" Classes="hello" Text="" Opacity="0" />
+                <StackPanel Name="BrandStack" Classes="fadeIn" IsVisible="False"
+                            VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
+                    <TextBlock Name="BrandTitle" Text="ClassSidePocket" FontSize="28"
+                               FontWeight="SemiBold" HorizontalAlignment="Center" />
+                    <TextBlock Name="BrandSub" Text="班级协同信息中枢 · 桌面卡包" FontSize="13"
+                               Opacity="0.62" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Panel>
+
+            <!-- ===== 页 2：选档 ===== -->
+            <StackPanel Grid.Row="1" Name="ProfilePage" Classes="page" IsVisible="False"
+                        VerticalAlignment="Center" Spacing="12">
+                <TextBlock Name="ProfileTitle" Text="选择一个使用档位" FontSize="18" FontWeight="SemiBold" />
+                <TextBlock Name="ProfileTip" Text="之后随时可以在设置里改；档位只覆盖卡片与显示形态，不动你的位置和数据。"
+                           FontSize="11.5" Opacity="0.6" TextWrapping="Wrap" />
+                <StackPanel Spacing="8">
+                    <RadioButton Name="ProfileLight" Classes="profileCard" GroupName="profile">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="轻量态" FontWeight="SemiBold" />
+                            <TextBlock Text="通知 · 时间 · 控制面板｜置底贴桌面，上课自动隐藏——挂机看时间，不抢眼" FontSize="11.5" Opacity="0.66" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Name="ProfileStandard" Classes="profileCard" GroupName="profile" IsChecked="True">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="标准态（推荐）" FontWeight="SemiBold" />
+                            <TextBlock Text="轻量态 + 课表卡｜跟随主界面显隐——日常电教够用" FontSize="11.5" Opacity="0.66" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton Name="ProfileFull" Classes="profileCard" GroupName="profile">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="完整态" FontWeight="SemiBold" />
+                            <TextBlock Text="全部卡片（含 AI 问答）｜滑动卡包 + 常显——深度玩家（AI 需要接口与 Key）" FontSize="11.5" Opacity="0.66" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+                <TextBlock Name="LauncherHint" Text="应用化模式（点图标进卡片）在后续大版本解锁" FontSize="11" Opacity="0.42" />
+            </StackPanel>
+
+            <!-- ===== 页 3：AI 设置（完整态，demo）===== -->
+            <StackPanel Grid.Row="1" Name="AiPage" Classes="page" IsVisible="False"
+                        VerticalAlignment="Center" Spacing="12">
+                <TextBlock Name="AiTitle" Text="设置 AI 问答" FontSize="18" FontWeight="SemiBold" />
+                <TextBlock Name="AiTip" Text="完整态开启了 AI 卡片。可以现在配置接口，也可以导入已有配置，或者先逛逛。"
+                           FontSize="11.5" Opacity="0.6" TextWrapping="Wrap" />
+                <StackPanel Spacing="8">
+                    <Button Name="AiConfigureButton" Classes="primary" Content="现在配置 AI"
+                            Click="AiConfigure_OnClick" HorizontalAlignment="Stretch" />
+                    <Button Name="AiImportButton" Classes="primary" Content="导入配置（JSON）"
+                            Click="AiImport_OnClick" HorizontalAlignment="Stretch" />
+                    <Button Name="AiSkipButton" Classes="primary" Content="算了，先逛逛"
+                            Click="AiSkip_OnClick" HorizontalAlignment="Stretch" />
+                </StackPanel>
+                <StackPanel Name="AiFormPanel" IsVisible="False" Spacing="6">
+                    <TextBox Name="AiEndpointBox" Watermark="接口地址（https://…/chat/completions）" />
+                    <TextBox Name="AiKeyBox" Watermark="API Key" PasswordChar="•" />
+                    <TextBox Name="AiModelBox" Watermark="模型名（deepseek-chat）" />
+                    <Button Name="AiSaveButton" Classes="primary" Content="保存并继续" Click="AiSave_OnClick" />
+                </StackPanel>
+                <TextBlock Name="AiStatusText" FontSize="11.5" Opacity="0.66" TextWrapping="Wrap" IsVisible="False" />
+            </StackPanel>
+
+            <!-- ===== 页 4：完成 ===== -->
+            <StackPanel Grid.Row="1" Name="SummaryPage" Classes="page" IsVisible="False"
+                        VerticalAlignment="Center" Spacing="10">
+                <TextBlock Name="SummaryTitle" Text="设置完成" FontSize="20" FontWeight="SemiBold" />
+                <TextBlock Name="SummaryProfileText" FontSize="13" Opacity="0.8" TextWrapping="Wrap" />
+                <TextBlock Name="SummaryDetailText" FontSize="11.5" Opacity="0.62" TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- 底部导航 -->
+            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto">
+                <Button Grid.Column="0" Name="BackButton" Content="上一步" Classes="mini"
+                        Padding="14,0" Click="Back_OnClick" IsVisible="False" />
+                <Button Grid.Column="2" Name="NextButton" Classes="primary" Content="开始"
+                        Click="Next_OnClick" IsVisible="False" />
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,34 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.NoticesCard">
+    <!-- 模式 5：通知事项 -->
+    <Grid RowDefinitions="Auto,*,Auto" Margin="12,2,12,10">
+        <TextBlock Grid.Row="0" Name="NoticeHeaderText"
+                   Text="通知事项（事件）"
+                   FontSize="{DynamicResource SidebarFontSmall}"
+                   VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource SidebarSubtleBrush}" />
+
+        <ScrollViewer Grid.Row="1" Margin="0,8" Name="NoticeScroll"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Name="NoticeList" Spacing="6" />
+        </ScrollViewer>
+
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto">
+            <TextBox Name="NoticeInputBox" MinHeight="30"
+                     FontSize="{DynamicResource SidebarFontNormal}"
+                     Watermark="写点什么，比如：下节课带实验报告"
+                     KeyDown="NoticeInput_OnKeyDown" />
+            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+                <TextBlock Name="NoticeHintText" VerticalAlignment="Center"
+                           FontSize="{DynamicResource SidebarFontClock}"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource SidebarSubtleBrush}" />
+                <Button Grid.Column="1" Classes="pill" Content="发布"
+                        Click="AddNotice_OnClick" />
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

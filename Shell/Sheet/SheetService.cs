@@ -1,0 +1,240 @@
+using System;
+using Avalonia.Controls;
+using Avalonia.Media;
+
+namespace ClassSidePocket.Shell.Sheet;
+
+/// <summary>
+/// 窗口外壳对外暴露的最小接口：弹层控件、画刷解析、状态文字。
+/// 卡片与外壳服务都只依赖这个接口，不直接引用 PocketWindow 类型。
+/// </summary>
+public interface IShellSurface
+{
+    /// <summary>通用弹层遮罩容器。</summary>
+    Grid SheetHost { get; }
+
+    /// <summary>弹层标题。</summary>
+    TextBlock SheetTitle { get; }
+
+    /// <summary>弹层内容容器（调用方填充）。</summary>
+    StackPanel SheetBody { get; }
+
+    /// <summary>弹层「保存 / 确定」按钮。</summary>
+    Button SheetOkButton { get; }
+
+    /// <summary>弹层「取消 / 关闭」按钮。</summary>
+    Button SheetCancelButton { get; }
+
+    /// <summary>弹层附加动作按钮（如「删除」「恢复默认」）。</summary>
+    Button SheetExtraButton { get; }
+
+    /// <summary>底部状态栏文字。</summary>
+    TextBlock StatusText { get; }
+
+    /// <summary>解析主题画刷：先查窗口资源，再退应用级资源。</summary>
+    IBrush GetBrush(string key);
+
+    /// <summary>读窗口资源里的字号值（如 SidebarFontSmall）。</summary>
+    double GetFontSize(string key);
+}
+
+/// <summary>
+/// 通用弹层 + 表单辅助服务：设置页、表单、选择菜单都复用它，避免为每个功能单独开窗口。
+/// </summary>
+public sealed class SheetService(IShellSurface surface)
+{
+    private Action? _sheetOk;
+    private Action? _sheetExtra;
+
+    /// <summary>
+    /// 打开弹层。body 由调用方用 <see cref="Label"/> / <see cref="TextField"/> 等辅助方法拼出来。
+    /// </summary>
+    public void Open(
+        string title,
+        Control body,
+        Action? onOk = null,
+        string okText = "保存",
+        string? extraText = null,
+        Action? onExtra = null)
+    {
+        surface.SheetTitle.Text = title;
+        surface.SheetBody.Children.Clear();
+        surface.SheetBody.Children.Add(body);
+
+        _sheetOk = onOk;
+        _sheetExtra = onExtra;
+
+        surface.SheetOkButton.Content = okText;
+        surface.SheetOkButton.IsVisible = onOk is not null;
+        surface.SheetCancelButton.Content = onOk is null ? "关闭" : "取消";
+
+        surface.SheetExtraButton.Content = extraText ?? "";
+        surface.SheetExtraButton.IsVisible = onExtra is not null && !string.IsNullOrEmpty(extraText);
+
+        surface.SheetHost.IsVisible = true;
+    }
+
+    public void Close()
+    {
+        surface.SheetHost.IsVisible = false;
+        surface.SheetBody.Children.Clear();
+        _sheetOk = null;
+        _sheetExtra = null;
+    }
+
+    public void Ok_OnClick()
+    {
+        var action = _sheetOk;
+        if (action is null)
+        {
+            Close();
+            return;
+        }
+
+        action();
+    }
+
+    public void Cancel_OnClick() => Close();
+
+    public void Extra_OnClick() => _sheetExtra?.Invoke();
+
+    /// <summary>
+    /// 只在点到遮罩本身（卡片外面）时关闭。
+    /// </summary>
+    public void Backdrop_OnPointerPressed(object? source)
+    {
+        if (ReferenceEquals(source, surface.SheetHost))
+        {
+            Close();
+        }
+    }
+
+    /// <summary>设置底部状态栏文字。</summary>
+    public void SetStatus(string text) => surface.StatusText.Text = text;
+
+    #region 表单辅助
+
+    public TextBlock Label(string text) => new()
+    {
+        Text = text,
+        FontSize = 10,
+        Margin = new Avalonia.Thickness(0, 4, 0, 0),
+        Foreground = surface.GetBrush("SidebarSubtleBrush")
+    };
+
+    /// <summary>
+    /// 一行说明文字（灰色小字）。
+    /// </summary>
+    public TextBlock Hint(string text) => new()
+    {
+        Text = text,
+        FontSize = 10,
+        TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+        Foreground = surface.GetBrush("SidebarSubtleBrush")
+    };
+
+    public TextBlock Section(string text) => new()
+    {
+        Text = text,
+        FontSize = 11,
+        FontWeight = Avalonia.Media.FontWeight.SemiBold,
+        Margin = new Avalonia.Thickness(0, 6, 0, 0),
+        Foreground = surface.GetBrush("SidebarForegroundBrush")
+    };
+
+    /// <summary>
+    /// 标签 + 输入框。取值用返回的 getter。
+    /// </summary>
+    public (Control Control, Func<string> Get) TextField(
+        string label,
+        string value,
+        string? placeholder = null,
+        bool password = false,
+        bool numeric = false)
+    {
+        var box = new TextBox
+        {
+            Text = value,
+            FontSize = 12,
+            MinHeight = 30,
+            Padding = new Avalonia.Thickness(8, 4),
+            Watermark = placeholder ?? ""
+        };
+
+        if (password)
+        {
+            box.PasswordChar = '●';
+        }
+
+        if (numeric)
+        {
+            box.KeyDown += (_, e) =>
+            {
+                if (e.Key is >= Avalonia.Input.Key.D0 and <= Avalonia.Input.Key.D9 ||
+                    e.Key is >= Avalonia.Input.Key.NumPad0 and <= Avalonia.Input.Key.NumPad9 ||
+                    e.Key is Avalonia.Input.Key.Back or Avalonia.Input.Key.Delete or Avalonia.Input.Key.Left
+                        or Avalonia.Input.Key.Right or Avalonia.Input.Key.Tab or Avalonia.Input.Key.Home
+                        or Avalonia.Input.Key.End)
+                {
+                    return;
+                }
+
+                e.Handled = true;
+            };
+        }
+
+        var panel = new StackPanel { Spacing = 3 };
+        panel.Children.Add(Label(label));
+        panel.Children.Add(box);
+
+        return (panel, () => box.Text?.Trim() ?? "");
+    }
+
+    public (Control Control, Func<bool> Get) CheckField(string label, bool value)
+    {
+        var check = new CheckBox
+        {
+            Content = label,
+            IsChecked = value,
+            FontSize = 11,
+            Margin = new Avalonia.Thickness(0, 4, 0, 0)
+        };
+
+        return (check, () => check.IsChecked == true);
+    }
+
+    public Control Buttons(params (string Text, Action OnClick)[] items)
+    {
+        var panel = new StackPanel { Spacing = 4 };
+        foreach (var (text, onClick) in items)
+        {
+            var button = new Button
+            {
+                Content = text,
+                Height = 34,
+                MinHeight = 0,
+                FontSize = 12,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left,
+                Padding = new Avalonia.Thickness(10, 0),
+                CornerRadius = new Avalonia.CornerRadius(8),
+                Background = surface.GetBrush("CardBrush"),
+                BorderThickness = new Avalonia.Thickness(0),
+                Foreground = surface.GetBrush("SidebarForegroundBrush")
+            };
+            button.Click += (_, _) => onClick();
+            panel.Children.Add(button);
+        }
+
+        return panel;
+    }
+
+    public Avalonia.Controls.MenuItem MenuItem(string header, Action action)
+    {
+        var item = new Avalonia.Controls.MenuItem { Header = header };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    #endregion
+}
