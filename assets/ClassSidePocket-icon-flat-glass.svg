@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048" width="2048" height="2048">
+  <defs>
+    <linearGradient id="ciGrad" x1="90" y1="126" x2="154.97" y2="190.97" gradientUnits="userSpaceOnUse">
+      <stop offset="0.32" stop-opacity="0.15"/>
+      <stop offset="0.62" stop-opacity="0.02"/>
+      <stop offset="1" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="frostBlur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="48"/></filter>
+    <filter id="edgeBlur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="bloomBlur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="18"/></filter>
+    <clipPath id="aboveGlass"><rect x="0" y="0" width="2048" height="1022"/></clipPath>
+    <clipPath id="glassClip">
+      <path d="M420 1170 Q420 1020 570 1020 L1660 1020 Q1810 1020 1810 1170 L1810 1640 Q1810 1790 1660 1790 L570 1790 Q420 1790 420 1640 Z"/>
+    </clipPath>
+    <pattern id="frostLines" width="150" height="150" patternUnits="userSpaceOnUse" patternTransform="rotate(16)">
+      <line x1="8" y1="24" x2="54" y2="24" stroke="#ffffff" stroke-width="3" stroke-linecap="round" opacity="0.42"/>
+      <line x1="88" y1="78" x2="116" y2="78" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.32"/>
+      <line x1="34" y1="124" x2="76" y2="124" stroke="#ffffff" stroke-width="2" stroke-linecap="round" opacity="0.26"/>
+    </pattern>
+    <pattern id="frostDots" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="5" r="1.4" fill="#ffffff" opacity="0.20"/>
+      <circle cx="21" cy="17" r="1.1" fill="#ffffff" opacity="0.14"/>
+      <circle cx="12" cy="27" r="1.6" fill="#ffffff" opacity="0.16"/>
+    </pattern>
+  </defs>
+
+  <!-- 外层纯透明，中间图标约 76% -->
+  <g transform="translate(1024 1024) scale(0.93) translate(-1024 -1024)">
+    <!-- 扁平青绿卡包壳 -->
+    <rect x="190" y="190" width="1668" height="1668" rx="340" fill="#2ac9cd"/>
+
+    <!-- 深藏青书脊 -->
+    <path d="M450 190 L450 1858 L530 1858 Q190 1858 190 1518 L190 530 Q190 190 530 190 L450 190 Z" fill="#0e2340"/>
+    <path d="M450 226 L450 1822" stroke="#234262" stroke-width="4"/>
+    <path d="M458 240 L458 1808" stroke="#071525" stroke-opacity="0.55" stroke-width="8"/>
+
+    <!-- 整圈浅色描边 -->
+
+    <!-- 卡片：玻璃以上锐利部分 -->
+    <g clip-path="url(#aboveGlass)">
+      <!-- 后卡 -->
+      <g transform="rotate(-9 980 900)">
+        <rect x="551" y="484" width="860" height="780" rx="100" fill="#064150" opacity="0.18"/>
+        <rect x="545" y="470" width="860" height="780" rx="100" fill="#dceff8" stroke="#c4dfec" stroke-width="2"/>
+        <rect x="665" y="476" width="620" height="10" rx="5" fill="#ffffff" opacity="0.8"/>
+      </g>
+      <!-- 中卡 -->
+      <g transform="rotate(-2 1065 950)">
+        <rect x="631" y="574" width="880" height="790" rx="100" fill="#064150" opacity="0.20"/>
+        <rect x="625" y="560" width="880" height="790" rx="100" fill="#ecf7fc" stroke="#cce3ef" stroke-width="2"/>
+        <rect x="745" y="566" width="640" height="10" rx="5" fill="#ffffff" opacity="0.85"/>
+      </g>
+      <!-- 前卡 + ClassIsland 标志牌 -->
+      <g transform="rotate(5 1155 1050)">
+        <rect x="711" y="664" width="900" height="800" rx="100" fill="#064150" opacity="0.26"/>
+        <rect x="705" y="650" width="900" height="800" rx="100" fill="#ffffff" stroke="#cfe4f0" stroke-width="2"/>
+        <rect x="825" y="656" width="660" height="10" rx="5" fill="#ffffff" opacity="0.9"/>
+        <rect x="1013" y="706" width="300" height="300" rx="54" fill="#04202c" opacity="0.24"/>
+        <rect x="1005" y="690" width="300" height="300" rx="54" fill="#102640" stroke="#67dde0" stroke-width="3"/>
+        <rect x="1014" y="699" width="282" height="282" rx="45" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="2"/>
+        <g transform="translate(1021 694) scale(1.4)">
+          <path fill="#e2e2e2" d="M177.94,160H56V100H177.94a8,8,0,0,1,8,8v44A8,8,0,0,1,177.94,160Z" />
+        <rect fill="#999" x="70.01" y="115" width="30" height="30" />
+        <rect fill="#999" x="107.51" y="115" width="30" height="30" />
+        <rect fill="#999" x="145" y="115" width="30" height="30" />
+        <polygon fill="#959595" points="124 32 56 100 56 160 124 92 124 32" />
+        <path fill="#f6f6f6" d="M124,92H16a8,8,0,0,1-8-8V40a8,8,0,0,1,8-8H124Z" />
+        <rect fill="#ccc" x="20" y="44.53" width="30" height="30" />
+        <rect fill="#00bfff" x="56" y="44.53" width="58.02" height="30" />
+        <polygon fill="url(#ciGrad)" points="116 100 56 160 185.94 160 185.94 153.94 132 100 116 100" />
+        </g>
+      </g>
+    </g>
+
+    <!-- 玻璃里的卡片：只留下被磨砂吃掉的白雾轮廓，不再出现卡片底边 -->
+    <g clip-path="url(#glassClip)">
+      <g filter="url(#frostBlur)" opacity="0.28">
+        <rect x="520" y="1020" width="300" height="620" fill="#ffffff" transform="rotate(-9 980 900)"/>
+      </g>
+      <g filter="url(#frostBlur)" opacity="0.32">
+        <rect x="660" y="1020" width="900" height="640" fill="#ffffff" transform="rotate(3 1155 1050)"/>
+      </g>
+      <g filter="url(#frostBlur)" opacity="0.22">
+        <rect x="1400" y="1020" width="260" height="540" fill="#ffffff" transform="rotate(5 1155 1050)"/>
+      </g>
+      <g filter="url(#frostBlur)" opacity="0.20">
+        <rect x="560" y="1020" width="260" height="560" fill="#ffffff" transform="rotate(-9 980 900)"/>
+        <rect x="1420" y="1020" width="240" height="500" fill="#ffffff" transform="rotate(5 1155 1050)"/>
+      </g>
+    </g>
+
+    <!-- 扁平玻璃主体：一层薄色 + 一层奶白 -->
+    <path d="M420 1170 Q420 1020 570 1020 L1660 1020 Q1810 1020 1810 1170 L1810 1640 Q1810 1790 1660 1790 L570 1790 Q420 1790 420 1640 Z" fill="#a9ebe9" fill-opacity="0.56"/>
+    <path d="M420 1170 Q420 1020 570 1020 L1660 1020 Q1810 1020 1810 1170 L1810 1640 Q1810 1790 1660 1790 L570 1790 Q420 1790 420 1640 Z" fill="#ffffff" fill-opacity="0.24"/>
+
+    <!-- 顶部霜雾 bloom -->
+    <g clip-path="url(#glassClip)">
+      <ellipse cx="980" cy="1055" rx="660" ry="150" fill="#ffffff" opacity="0.40" filter="url(#bloomBlur)"/>
+    </g>
+
+    <!-- 玻璃斜向柔光 -->
+    <g clip-path="url(#glassClip)">
+      <path d="M300 1520 L780 1020 L1000 1020 L520 1790 Z" fill="#ffffff" opacity="0.16" filter="url(#edgeBlur)"/>
+    </g>
+
+    <!-- 毛玻璃纹理：冷凝划痕 + 细颗粒 -->
+    <g clip-path="url(#glassClip)">
+      <rect x="420" y="1020" width="1390" height="770" fill="url(#frostLines)"/>
+      <rect x="420" y="1020" width="1390" height="770" fill="url(#frostDots)"/>
+    </g>
+
+    <!-- 玻璃顶部厚度与插卡口 -->
+    <path d="M420 1040 Q420 1020 570 1020 L1660 1020 Q1810 1020 1810 1040 L1810 1042 Q1810 1030 1660 1030 L570 1030 Q420 1030 420 1042 Z" fill="#d8fbf8" fill-opacity="0.70"/>
+    <rect x="590" y="1017" width="1020" height="5" fill="#0a5a6c" opacity="0.55"/>
+    <rect x="590" y="1022" width="1020" height="2" fill="#f2fffd" opacity="0.8"/>
+
+    <!-- 玻璃边缘：扁平双线，不做外发光 -->
+    <path d="M420 1170 Q420 1020 570 1020 L1660 1020 Q1810 1020 1810 1170 L1810 1640 Q1810 1790 1660 1790 L570 1790 Q420 1790 420 1640 Z" fill="none" stroke="#ecfffd" stroke-opacity="0.92" stroke-width="10"/>
+    <path d="M426 1172 Q426 1028 574 1028 L1656 1028 Q1800 1028 1800 1172 L1800 1638 Q1800 1782 1656 1782 L574 1782 Q426 1782 426 1638 Z" fill="none" stroke="#63dadf" stroke-opacity="0.65" stroke-width="3"/>
+    <path d="M430 1638 Q430 1776 574 1776 L1656 1776 Q1800 1776 1800 1638" fill="none" stroke="#0a6c7e" stroke-opacity="0.45" stroke-width="10"/>
+
+    <!-- 左上手写标题 -->
+    <text x="486" y="1118" font-family="Lato, Noto Sans, sans-serif" font-weight="700" font-size="58" fill="#0b2f49" letter-spacing="-0.5">ClassSidePocket</text>
+    <!-- 左下小字来源 -->
+    <text x="486" y="1686" font-family="Lato, Noto Sans, sans-serif" font-weight="500" font-size="36" fill="#0b2f49" opacity="0.78" letter-spacing="0.4">Editor:Max70941</text>
+    <text x="486" y="1734" font-family="Lato, Noto Sans, sans-serif" font-weight="500" font-size="36" fill="#0b2f49" opacity="0.78" letter-spacing="0.4">Based on CiWinShell.Core</text>
+
+    <!-- 通知铃：扁平白圆 + 珊瑚铃 -->
+    <g>
+      <circle cx="1650" cy="1130" r="82" fill="#064150" opacity="0.20"/>
+      <circle cx="1650" cy="1122" r="82" fill="#ff5c7f"/>
+      <circle cx="1650" cy="1122" r="82" fill="none" stroke="#ffffff" stroke-width="4"/>
+      <g transform="translate(1650 1122)">
+        <path d="M0 -40 C-20 -40 -32 -24 -32 -4 L-32 10 Q-32 18 -40 24 L40 24 Q32 18 32 10 L32 -4 C32 -24 20 -40 0 -40 Z" fill="#ffffff"/>
+        <circle cx="0" cy="-45" r="6" fill="#ffffff"/>
+        <circle cx="0" cy="33" r="6.5" fill="#ffffff"/>
+      </g>
+    </g>
+
+    <!-- AI：扁平橙色圆章 + 白星 -->
+    <g>
+      <circle cx="1650" cy="1623" r="95" fill="#064150" opacity="0.20"/>
+      <circle cx="1650" cy="1615" r="95" fill="#ff9a3c"/>
+      <circle cx="1650" cy="1615" r="95" fill="none" stroke="#ffffff" stroke-width="4"/>
+      <g transform="translate(1650 1613)">
+        <path d="M0 -50 L12.5 -12.5 L50 0 L12.5 12.5 L0 50 L-12.5 12.5 L-50 0 L-12.5 -12.5 Z" fill="#ffffff"/>
+        <path d="M35 -35 L41 -19 L57 -13 L41 -7 L35 9 L29 -7 L13 -13 L29 -19 Z" fill="#ffffff"/>
+      </g>
+    </g>
+    <rect x="190" y="190" width="1668" height="1668" rx="340" fill="none" stroke="#57deda" stroke-width="2" stroke-opacity="0.85"/>
+  </g>
+</svg>
