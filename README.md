@@ -8,6 +8,22 @@
 
 ---
 
+## 实机预览
+
+**窗口设置 · 小幕布**——拖动幕布里的方块，真实面板实时跟随；所有改动先在幕布上看到，再落到真实窗口：
+
+![窗口设置 · 小幕布位置预览](docs/screenshots/drag-move.gif)
+
+**毛玻璃透明度**——外观设置里拖动滑块，卡片毛玻璃实时变化：
+
+![毛玻璃透明度实时调节](docs/screenshots/glass-opacity.gif)
+
+**窗口层级与显示策略**——置顶 / 置底 / 跟随主界面一键切换，上课开课件不遮挡：
+
+![窗口层级与位置模式](docs/screenshots/window-position.gif)
+
+---
+
 ## 功能一览
 
 ### 卡片（6 张）
@@ -22,6 +38,38 @@
 | **课表** | 当天完整课表：当前节强调色高亮 + 行内实时进度条、课间行独立倒计时、可隐藏已结束节次、放学后按设置切到明天课表 |
 
 课表卡的判定逻辑集中在纯函数层（`TimetableDataBuilder` / `NoticeReminderEvaluator`），视图与数据分离，便于扩展新视图与单元测试。
+
+### 卡片实拍
+
+**通知事项**（头号亮点）——事件清单 + 发送到 ClassIsland 提醒；每条通知可单独设置「每节课下课循环提醒」的结束条件：
+
+| 通知事项卡 | 通知设置 | 循环提醒选项 |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/notice-card.png" width="280"/> | <img src="docs/screenshots/notice-loop-settings.png" width="280"/> | <img src="docs/screenshots/notice-loop-options.png" width="280"/> |
+
+新通知到达时以顶部横条提示（跟随明暗主题，收起态自动暂停动画省电）：
+
+| 明色主题 | 暗色主题 |
+|:---:|:---:|
+| <img src="docs/screenshots/notice-banner-light.png" width="430"/> | <img src="docs/screenshots/notice-banner-dark.png" width="430"/> |
+
+**课表**——当前节强调色高亮 + 行内实时进度条、课间行独立倒计时、底部通知轮换：
+
+<img src="docs/screenshots/timetable-card.png" width="360"/>
+
+**AI 问答 / 快捷方式 / 控制面板**——三张工具卡：
+
+| AI 问答 | 快捷方式 | 控制面板 |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/ai-card.png" width="270"/> | <img src="docs/screenshots/shortcuts-card.png" width="270"/> | <img src="docs/screenshots/panel-card.png" width="270"/> |
+
+| AI 追问 | 添加快捷方式 | 修改快捷方式 | 控制面板 · 下半段 |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/ai-card-2.png" width="195"/> | <img src="docs/screenshots/shortcuts-card-2.png" width="195"/> | <img src="docs/screenshots/shortcuts-card-3.png" width="195"/> | <img src="docs/screenshots/panel-card-2.png" width="195"/> |
+
+**托盘菜单**——注册进 ClassIsland 托盘「更多选项」，不另占一个托盘图标：
+
+<img src="docs/screenshots/tray-menu.png" width="560"/>
 
 ### 窗口与交互
 
@@ -110,6 +158,14 @@ ClassSidePocket/
   - *课表*：启用、当前节高亮与进度条、课间行、科目全称 / 简称、明天课表策略、课表专用窗口尺寸
 
 每条通知的循环提醒在界面「⋯」菜单里单独设置，设置页里的数值只是默认值。
+
+**设置页实拍**——呈现模式（卡包滑动已实装）、窗口设置（小幕布实时预览）、AI 设置（跟随 AIIsland / 限额 / PIN）：
+
+<img src="docs/screenshots/presentation-modes-settings.png" width="640"/>
+
+| 窗口设置 | AI 设置 · 连接 | AI 设置 · 限额与 PIN |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/window-position-settings.png" width="250"/> | <img src="docs/screenshots/ai-settings.png" width="250"/> | <img src="docs/screenshots/ai-settings-2.png" width="250"/> |
 
 ---
 
