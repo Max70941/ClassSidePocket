@@ -29,6 +29,7 @@ mkdir -p "$OUT/src"
   tar cf - \
     --exclude='bin' --exclude='obj' --exclude='preview.png' \
     --exclude='*.cipx' --exclude='*.zip' --exclude='verification' \
+    --exclude='docs' --exclude='.git' \
     --exclude='*蓝图*' --exclude='*计划*' --exclude='HANDOFF*' \
     --exclude='*.md~' \
     .

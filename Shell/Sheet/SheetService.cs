@@ -157,6 +157,10 @@ public sealed class SheetService(IShellSurface surface)
             Text = value,
             FontSize = 12,
             MinHeight = 30,
+            // 0.10.6-dev 修「弹层标题被顶掉」：单行字段粘贴多行文本时，Avalonia 仍会
+            // 按 \n 渲染成多行，无上限的期望高度会把弹层标题 / 底部按钮挤出可视区。
+            // 这里限高 + 内部滚动兜底，字段语义仍是单行（AcceptsReturn 默认 false）。
+            MaxHeight = 72,
             Padding = new Avalonia.Thickness(8, 4),
             Watermark = placeholder ?? ""
         };

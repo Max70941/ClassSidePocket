@@ -117,7 +117,7 @@
                             <ComboBox Grid.Column="1" Name="LayerCombo" HorizontalAlignment="Stretch">
                                 <ComboBoxItem Content="普通窗口（和别的窗口一样）" />
                                 <ComboBoxItem Content="置顶（总在最前面）" />
-                                <ComboBoxItem Content="置底（贴桌面层，不遮挡课件）" />
+                                <ComboBoxItem Content="置底（贴在主窗口后方，不遮挡课件）" />
                             </ComboBox>
                         </Grid>
                         <TextBlock Classes="tip"

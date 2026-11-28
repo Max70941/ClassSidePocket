@@ -62,6 +62,16 @@ public class PocketPlugin : PluginBase
     /// </summary>
     public event EventHandler? WindowBoundsChanged;
 
+    /// <summary>
+    /// 主窗口可见性变化时触发（UI 线程，0.10.6-dev 托盘状态修复配套）。
+    /// 托盘菜单的「显示 / 隐藏」状态靠它实时跟上——窗口的隐藏路径不止托盘一条
+    /// （上课自动隐藏、显示策略、OOBE 等），菜单必须在每次可见性变化后都重读。
+    /// </summary>
+    internal event EventHandler? MainWindowVisibilityChanged;
+
+    internal void NotifyMainWindowVisibilityChanged()
+        => MainWindowVisibilityChanged?.Invoke(this, EventArgs.Empty);
+
     public override void Initialize(HostBuilderContext context, IServiceCollection services)
     {
         Current = this;

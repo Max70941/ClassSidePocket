@@ -31,6 +31,12 @@ public class AiConfig
     public string SystemPrompt { get; set; } = "你是挂在 ClassIsland 桌面侧边栏里的学习助手，回答要简短、直接、口语化。";
 
     /// <summary>
+    /// AI 回复的 Markdown 渲染开关（0.10.6-dev）：开启时按轻量 Markdown 显示
+    /// （加粗 / 斜体 / 行内代码 / 标题 / 列表 / 代码块），关闭时回复保持普通文本原样。
+    /// </summary>
+    public bool RenderMarkdown { get; set; } = true;
+
+    /// <summary>
     /// 是否跟随 AIIsland 插件：开启后每次请求都实时读取 AIIsland 的 aisettings.json，
     /// 用它的接口地址、Key 和模型，本地填写的值只作备用。
     /// </summary>

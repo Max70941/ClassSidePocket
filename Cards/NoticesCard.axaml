@@ -17,9 +17,10 @@
         </ScrollViewer>
 
         <Grid Grid.Row="2" RowDefinitions="Auto,Auto">
-            <TextBox Name="NoticeInputBox" MinHeight="30"
+            <TextBox Name="NoticeInputBox" MinHeight="30" MaxHeight="72"
+                     AcceptsReturn="True" TextWrapping="Wrap"
                      FontSize="{DynamicResource SidebarFontNormal}"
-                     Watermark="写点什么，比如：下节课带实验报告"
+                     Watermark="写点什么，比如：下节课带实验报告（Shift+Enter 换行）"
                      KeyDown="NoticeInput_OnKeyDown" />
             <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,6,0,0">
                 <TextBlock Name="NoticeHintText" VerticalAlignment="Center"

@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -227,6 +229,12 @@ public partial class AiCard : UserControl, ICard
         };
         body.Children.Add(promptBox);
 
+        body.Children.Add(_ctx.Sheets.Section("回复样式"));
+        var (markdownCheck, getMarkdown) = _ctx.Sheets.CheckField("按 Markdown 渲染回复（加粗 / 列表 / 代码块等）",
+            config.RenderMarkdown);
+        body.Children.Add(markdownCheck);
+        body.Children.Add(_ctx.Sheets.Hint("关闭后回复按普通文本原样显示。"));
+
         body.Children.Add(_ctx.Sheets.Section("用量限额"));
         body.Children.Add(_ctx.Sheets.Hint($"当前：{AiGuard.DescribeUsage(_ctx.Plugin.Settings)}。填 0 表示不限制。"));
         var (dayField, getDay) = _ctx.Sheets.TextField("单日上限（token）", config.DailyTokenLimit.ToString(), "0 = 不限", numeric: true);
@@ -290,6 +298,7 @@ public partial class AiCard : UserControl, ICard
             config.ApiKey = getKey();
             config.Model = string.IsNullOrWhiteSpace(getModel()) ? "deepseek-chat" : getModel();
             config.SystemPrompt = promptBox.Text?.Trim() ?? "";
+            config.RenderMarkdown = getMarkdown();
             config.DailyTokenLimit = ParseLimit(getDay());
             config.MonthlyTokenLimit = ParseLimit(getMonth());
 
@@ -502,13 +511,25 @@ public partial class AiCard : UserControl, ICard
 
         var textBlock = new TextBlock
         {
-            Text = text,
             FontSize = 12,
             TextWrapping = TextWrapping.Wrap
         };
-        if (!isAi)
+        if (isAi && _ctx.Plugin.Settings.Ai.RenderMarkdown)
         {
-            textBlock.Foreground = Brushes.White;
+            // 0.10.6-dev：AI 回复按轻量 Markdown 渲染（加粗 / 斜体 / 行内代码 / 标题 / 列表 /
+            // 代码块），气泡底色、前景等强调样式保持原样；可在 AI 设置里切回普通文本。
+            var foreground = _ctx.GetBrush("SidebarForegroundBrush");
+            textBlock.Foreground = foreground;
+            BuildMarkdownInlines(textBlock, text, foreground);
+        }
+        else
+        {
+            // 用户消息 / 关闭渲染时的 AI 回复：普通文本原样显示
+            textBlock.Text = text;
+            if (!isAi)
+            {
+                textBlock.Foreground = Brushes.White;
+            }
         }
 
         var bubble = new Border
@@ -524,6 +545,182 @@ public partial class AiCard : UserControl, ICard
         AiChatPanel.Children.Add(bubble);
         AiChatScroll.ScrollToEnd();
     }
+
+    #region AI 回复的轻量 Markdown 渲染
+
+    // 不引第三方 Markdown 库：教室场景高频的语法就这几样，正则一次扫描按组分发，
+    // 其余文本原样显示。解析失败不可能抛异常——正则全程只读。
+    private static readonly Regex InlinePattern =
+        new(@"\*\*(?<bold>[^*]+)\*\*|\*(?<italic>[^*\s][^*]*?)\*|`(?<code>[^`]+)`",
+            RegexOptions.Compiled);
+
+    private static void BuildMarkdownInlines(TextBlock target, string text, IBrush foreground)
+    {
+        // Avalonia 的 TextBlock.Inlines 标注可空：统一取局部变量并按需创建，消除 CS8602
+        var inlines = target.Inlines ??= new InlineCollection();
+        var lines = text.Replace("\r\n", "\n").Split('\n');
+        var inCodeBlock = false;
+        var codeBuffer = new List<string>();
+
+        foreach (var raw in lines)
+        {
+            if (inCodeBlock)
+            {
+                if (raw.TrimStart().StartsWith("```"))
+                {
+                    FlushCodeBlock(target, codeBuffer);
+                    inCodeBlock = false;
+                }
+                else
+                {
+                    codeBuffer.Add(raw);
+                }
+
+                continue;
+            }
+
+            var trimmed = raw.TrimStart();
+            if (trimmed.StartsWith("```"))
+            {
+                inCodeBlock = true;
+                continue;
+            }
+
+            if (inlines.Count > 0)
+            {
+                inlines.Add(new LineBreak());
+            }
+
+            // 标题：# ~ ####，加粗并按级别放大字号
+            var headerLevel = 0;
+            while (headerLevel < trimmed.Length && trimmed[headerLevel] == '#')
+            {
+                headerLevel++;
+            }
+
+            if (headerLevel is >= 1 and <= 4 && headerLevel < trimmed.Length && trimmed[headerLevel] == ' ')
+            {
+                AppendStyledRuns(target, trimmed[(headerLevel + 1)..], foreground,
+                    bold: true, fontSize: headerLevel switch { 1 => 15, 2 => 14, _ => 13 });
+                continue;
+            }
+
+            // 无序列表
+            if (trimmed.StartsWith("- ") || trimmed.StartsWith("* ") || trimmed.StartsWith("• "))
+            {
+                inlines.Add(new Run("•  ") { Foreground = foreground });
+                AppendStyledRuns(target, trimmed[2..], foreground);
+                continue;
+            }
+
+            // 有序列表：1. / 1、 / 1)
+            var ordered = Regex.Match(trimmed, @"^(\d{1,2})[.、)]\s*");
+            if (ordered.Success)
+            {
+                inlines.Add(new Run(ordered.Groups[1].Value + ". ") { Foreground = foreground });
+                AppendStyledRuns(target, trimmed[ordered.Length..], foreground);
+                continue;
+            }
+
+            AppendStyledRuns(target, raw, foreground);
+        }
+
+        // 未闭合的 ``` 代码块兜底：有多少渲染多少
+        if (inCodeBlock)
+        {
+            FlushCodeBlock(target, codeBuffer);
+        }
+    }
+
+    private static void FlushCodeBlock(TextBlock target, List<string> buffer)
+    {
+        if (buffer.Count == 0)
+        {
+            return;
+        }
+
+        var inlines = target.Inlines ??= new InlineCollection();
+        if (inlines.Count > 0)
+        {
+            inlines.Add(new LineBreak());
+        }
+
+        inlines.Add(new Run(string.Join('\n', buffer))
+        {
+            FontFamily = new FontFamily("Consolas, Courier New"),
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#FF9CD3F5"))
+        });
+    }
+
+    private static void AppendStyledRuns(TextBlock target, string text, IBrush foreground,
+        bool bold = false, double? fontSize = null)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return;
+        }
+
+        var inlines = target.Inlines ??= new InlineCollection();
+        var last = 0;
+        // Matches 返回非泛型集合，直接 foreach 会得到 object?，显式 Cast 消除可空告警
+        foreach (Match match in InlinePattern.Matches(text).Cast<Match>())
+        {
+            if (match.Index > last)
+            {
+                inlines.Add(MakeRun(text[last..match.Index], foreground, bold, fontSize));
+            }
+
+            if (match.Groups["bold"].Success)
+            {
+                inlines.Add(MakeRun(match.Groups["bold"].Value, foreground, true, fontSize));
+            }
+            else if (match.Groups["italic"].Success)
+            {
+                var run = MakeRun(match.Groups["italic"].Value, foreground, bold, fontSize);
+                run.FontStyle = FontStyle.Italic;
+                inlines.Add(run);
+            }
+            else if (match.Groups["code"].Success)
+            {
+                var codeRun = new Run(match.Groups["code"].Value)
+                {
+                    FontFamily = new FontFamily("Consolas, Courier New"),
+                    Foreground = new SolidColorBrush(Color.Parse("#FF9CD3F5"))
+                };
+                if (fontSize is { } size)
+                {
+                    codeRun.FontSize = size; // 标题段里的行内代码跟随标题字号
+                }
+
+                inlines.Add(codeRun);
+            }
+
+            last = match.Index + match.Length;
+        }
+
+        if (last < text.Length)
+        {
+            inlines.Add(MakeRun(text[last..], foreground, bold, fontSize));
+        }
+    }
+
+    private static Run MakeRun(string value, IBrush foreground, bool bold, double? fontSize)
+    {
+        var run = new Run(value)
+        {
+            Foreground = foreground,
+            FontWeight = bold ? FontWeight.Bold : FontWeight.Normal
+        };
+        if (fontSize is { } size)
+        {
+            run.FontSize = size;
+        }
+
+        return run;
+    }
+
+    #endregion
 
     private void ShowWelcomeMessage()
     {

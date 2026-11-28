@@ -119,6 +119,16 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost
 
         ApplyWindowLayer();
 
+        // 0.10.6-dev 修托盘状态：可见性任何路径变化（托盘隐藏、上课自动隐藏、关闭等）
+        // 都广播给插件，托盘菜单的「显示 / 隐藏」随即重读真实状态，而不是停留在旧值
+        PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty)
+            {
+                _plugin.NotifyMainWindowVisibilityChanged();
+            }
+        };
+
         // OnLoaded 里设置的位置在某些情况下会被窗口管理器覆盖（表现为重启后跳到左上角），
         // 窗口真正打开后再补一次，双保险
         Opened += (_, _) => Dispatcher.UIThread.Post(_position.EnsureRestoredPosition, DispatcherPriority.Loaded);
