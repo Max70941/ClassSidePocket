@@ -215,6 +215,9 @@ public class PocketPlugin : PluginBase
     /// </summary>
     public void ShowPocket()
     {
+        // 0.10.6-dev：显式显示 = 清除「用户手动隐藏」，否则「上课时隐藏」轮询会把它再藏回去
+        _window?.DisplayPolicy.SetUserHidden(false);
+
         if (_window is { IsVisible: true })
         {
             _window.Activate();
@@ -263,11 +266,14 @@ public class PocketPlugin : PluginBase
 
     /// <summary>
     /// 隐藏面板窗口（托盘「隐藏」入口用；窗口实例保留，「显示」直接复用）。
+    /// 0.10.6-dev：同步置「用户手动隐藏」标志——必须先于异步 Hide 置位，否则 300ms 轮询
+    /// 会在 Hide 真正执行前后把窗口 Restore 回来（表现为托盘隐藏没反应 / 窗口自己回来）。
     /// </summary>
     public void HidePocket()
     {
         if (_window is { IsVisible: true })
         {
+            _window.DisplayPolicy.SetUserHidden(true);
             Dispatcher.UIThread.Post(() => _window?.Hide());
         }
     }

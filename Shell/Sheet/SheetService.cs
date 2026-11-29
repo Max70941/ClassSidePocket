@@ -46,6 +46,9 @@ public sealed class SheetService(IShellSurface surface)
     private Action? _sheetOk;
     private Action? _sheetExtra;
 
+    /// <summary>弹层是否打开着。显示策略的「忙」判定用它：上课时用户正在弹层里编辑，不硬藏窗口。</summary>
+    public bool IsOpen => surface.SheetHost.IsVisible;
+
     /// <summary>
     /// 打开弹层。body 由调用方用 <see cref="Label"/> / <see cref="TextField"/> 等辅助方法拼出来。
     /// </summary>

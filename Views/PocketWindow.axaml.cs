@@ -43,6 +43,9 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost
     private readonly Dictionary<string, ICard> _cardMap = new();
 
     private readonly DisplayPolicyService _displayPolicy;
+
+    /// <summary>显示策略服务（插件入口的托盘显示 / 隐藏通过它同步「用户手动隐藏」标志）。</summary>
+    public DisplayPolicyService DisplayPolicy => _displayPolicy;
     private readonly LayerService _layer;
     private readonly PositionStore _position;
 
@@ -66,7 +69,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost
         _displayPolicy = new DisplayPolicyService(
             () => _plugin.Settings, () => this,
             onShown: ApplyWindowLayer,        // 显示后当场校正层级：置底不再闪现在课件前面（0.10.3-dev）
-            isBusy: () => _drag.IsDragging);  // 拖动进行中不执行上课隐藏，拖完由轮询补上
+            // 拖动 / 弹层进行中不执行上课隐藏，拖完（或关掉弹层）由轮询补上
+            isBusy: () => _drag.IsDragging || sheets.IsOpen);
         _layer = new LayerService(() => _plugin.Settings, () => this);
         _position = new PositionStore(() => _plugin.Settings, () => this,
             () => _plugin.SaveSettings(), _bus);

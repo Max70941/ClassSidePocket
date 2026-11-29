@@ -106,7 +106,15 @@ public static class TimetableDataBuilder
         // ---- 选课表：今天，或按模式切明天（ATI 思路：放学后 / 空课表自动切）----
         var plan = lessons.CurrentClassPlan;
         var isTomorrow = false;
-        var afterSchool = lessons.CurrentState == TimeState.AfterSchool || plan is null || !plan.IsEnabled;
+        // 0.10.6-dev 修「放学后不切明天课表」：原来只认 CurrentState == AfterSchool，而 CI 只在
+        // 当前时刻落在「放学」类型时间项的区间内才报 AfterSchool——很多档案最后一节后没有放学项，
+        // 或放学项（如 17:00-17:05）一结束状态就回落，课表永远切不到明天。
+        // 补充「今天全部时间项都已结束」作为兜底判定：最后一节下课即视为放学，不依赖放学项。
+        var allPassed = AllTimeItemsPassed(
+            plan?.ValidTimeLayoutItems.Select(i => i.EndTime) ?? Enumerable.Empty<TimeSpan>(),
+            now.TimeOfDay);
+        var afterSchool = lessons.CurrentState == TimeState.AfterSchool || plan is null
+            || !plan.IsEnabled || allPassed;
         var todayDisplayable = plan is { IsEnabled: true } && HasDisplayableRows(plan);
 
         switch (settings.TomorrowMode)
@@ -263,6 +271,14 @@ public static class TimetableDataBuilder
     /// <summary>课表是否有可显示的行（明天课表切换的空态判定）。</summary>
     private static bool HasDisplayableRows(ClassPlan plan) =>
         plan.ValidTimeLayoutItems.Any(i => i.TimeType == 0);
+
+    /// <summary>
+    /// 今天所有时间项是否都已结束（最后一项 EndTime ≤ 当前时刻）。没有任何时间项视为已结束
+    /// （空课表交给「今天课表为空」模式处理，与 BeforeSchool 的未来项区分开）。
+    /// 纯函数，无头测试直接覆盖。
+    /// </summary>
+    public static bool AllTimeItemsPassed(IEnumerable<TimeSpan> endTimes, TimeSpan timeOfDay)
+        => endTimes.All(end => timeOfDay >= end);
 
     private static string BuildStatusLine(ILessonsService lessons, TimetableViewModel vm, int currentIndex, TimeSpan now)
     {

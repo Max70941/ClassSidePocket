@@ -33,6 +33,17 @@ public sealed class DisplayPolicyService(
     private bool _lastMainVisible = true;
     private bool _mainVisibleInitialized;
 
+    /// <summary>
+    /// 用户通过托盘「隐藏」主动藏起了面板（0.10.6-dev）。置位后所有自动恢复路径
+    /// （上课结束轮询、下课事件、提醒结束恢复、策略重评）都不再把窗口拉回来——
+    /// 之前「上课时隐藏」模式每 300ms 重评「非上课就该显示」，托盘刚藏掉立刻被 Restore，
+    /// 表现为手动隐藏失效 / 窗口自己弹回来。托盘「显示」清除该标志。
+    /// </summary>
+    private bool _userHidden;
+
+    /// <summary>设置 / 清除「用户手动隐藏」标志（PocketPlugin.ShowPocket / HidePocket 调用）。</summary>
+    public void SetUserHidden(bool hidden) => _userHidden = hidden;
+
     private readonly DispatcherTimer _mainWindowTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
 
     private Window? Win => window();
@@ -81,6 +92,7 @@ public sealed class DisplayPolicyService(
             _lessons = null;
         }
 
+        _mainWindowTimer.Tick -= OnDisplayTick;
         _mainWindowTimer.Stop();
     }
 
@@ -108,21 +120,16 @@ public sealed class DisplayPolicyService(
         }
     }
 
-    private void OnClassStarted(object? sender, EventArgs e)
-    {
-        if (DisplayMode == 2 && Win is { IsVisible: true })
-        {
-            Win.Hide();
-        }
-    }
+    /// <summary>
+    /// 上课 / 课间 / 放学事件的即时入口。0.10.6-dev 收口：三条触发路径（事件、300ms 轮询、
+    /// 策略重评）全部走 <see cref="SyncClassVisibility"/> 同一份「期望可见性」判定——
+    /// 之前事件路径直接 Hide/Restore，绕过了「拖动中不隐藏」和「用户手动隐藏」两条保护，
+    /// 上课铃响时正在拖窗口会被硬藏、手动藏掉的窗口下课又被拉回来。
+    /// 事件只负责比轮询快，不负责另一套逻辑。
+    /// </summary>
+    private void OnClassStarted(object? sender, EventArgs e) => SyncClassVisibility();
 
-    private void OnClassEnded(object? sender, EventArgs e)
-    {
-        if (DisplayMode == 2 && Win is { IsVisible: false })
-        {
-            Restore();
-        }
-    }
+    private void OnClassEnded(object? sender, EventArgs e) => SyncClassVisibility();
 
     /// <summary>
     /// 当前是否处于上课时间段。
@@ -142,8 +149,8 @@ public sealed class DisplayPolicyService(
     }
 
     /// <summary>
-    /// 「上课时隐藏」的轮询兜底：上课 → 期望隐藏，非上课 → 期望显示，
-    /// 期望 ≠ 实际才动作（ATI 同款「目标可见性判定」——事件错过也能在 300ms 内自愈）。
+    /// 「上课时隐藏」的唯一判定入口（事件、轮询、策略重评三条路径共用）：
+    /// 期望可见 = 非上课 且 用户未手动隐藏；期望 ≠ 实际才动作。
     /// 拖动 / 弹层进行中不执行隐藏（打断手势还要恢复位置），等下一轮重评。
     /// </summary>
     public void SyncClassVisibility()
@@ -159,7 +166,7 @@ public sealed class DisplayPolicyService(
             return;
         }
 
-        var desiredVisible = !IsInClassTime();
+        var desiredVisible = !IsInClassTime() && !_userHidden;
         if (win.IsVisible == desiredVisible)
         {
             return; // 期望与实际一致，零动作（这是「不闪」的关键：不做无谓的 Show/Hide）
@@ -183,11 +190,12 @@ public sealed class DisplayPolicyService(
     /// <summary>
     /// 显示面板并当场校正层级。Show() 之后窗口落在普通层，置底设置下会闪现在
     /// 课件 / 主窗口前面，靠窗口秒级 Tick 补压会有 ~1s 的错层窗口期。
+    /// 用户手动隐藏期间不恢复（见 <see cref="_userHidden"/>）。
     /// </summary>
     private void Restore()
     {
         var win = Win;
-        if (win is null || win.IsVisible)
+        if (win is null || win.IsVisible || _userHidden)
         {
             return;
         }

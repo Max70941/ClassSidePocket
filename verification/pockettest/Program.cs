@@ -2,6 +2,7 @@
 // 覆盖：SwipeMotion、CollapsedDragGesture（含 DPI 口径修复）、PocketGeometry、OobeProfiles
 using Avalonia;
 using ClassSidePocket.Models;
+using ClassSidePocket.Cards.Timetable;
 using ClassSidePocket.Oobe;
 using ClassSidePocket.PresentationModes;
 using ClassSidePocket.Shell.Drag;
@@ -168,6 +169,21 @@ T("Apply 不动通知列表", userS.Notices.Count == 1 && userS.Notices[0].Text 
 // Apply 幂等：同一档重复应用结果一致
 OobeProfiles.Apply(OobeProfile.Full, fullS);
 T("Apply 幂等", fullS.Layer == 1 && fullS.PresentationModeKey == "swipe" && fullS.Features.Ai);
+
+// ============ 放学判定（0.10.6-dev，明天课表切换兜底）============
+G("AllTimeItemsPassed");
+var ends = new[] { new TimeSpan(8, 0, 0), new TimeSpan(10, 0, 0), new TimeSpan(17, 5, 0) };
+T("最后一项结束时刻即放学（≥ 判定）",
+  TimetableDataBuilder.AllTimeItemsPassed(ends, new TimeSpan(17, 5, 0)));
+T("最后一项未结束不算放学",
+  !TimetableDataBuilder.AllTimeItemsPassed(ends, new TimeSpan(17, 4, 59)));
+T("上午课中不算放学",
+  !TimetableDataBuilder.AllTimeItemsPassed(ends, new TimeSpan(9, 0, 0)));
+T("最后一节已下课、放学项未到也算放学",
+  TimetableDataBuilder.AllTimeItemsPassed(new[] { new TimeSpan(17, 0, 0), new TimeSpan(17, 30, 0) },
+    new TimeSpan(17, 10, 0)) == false
+  && TimetableDataBuilder.AllTimeItemsPassed(new[] { new TimeSpan(17, 0, 0) }, new TimeSpan(17, 10, 0)));
+T("空时间表视为已结束", TimetableDataBuilder.AllTimeItemsPassed(Array.Empty<TimeSpan>(), TimeSpan.Zero));
 
 // ============ 结果 ============
 Console.WriteLine();
