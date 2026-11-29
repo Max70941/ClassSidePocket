@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# 构建插件并把「可安装的二进制 + 完整源码」一起打成 cipx / zip。
+# 构建插件并产出两类互不掺杂的发布物（0.10.7-dev 起，代码与程序彻底分割）：
+#   1. ClassSidePocket.cipx            —— 可安装的程序包：构建产物（dll 等）+ manifest + icon + LICENSE，无源码
+#   2. ClassSidePocket-<版本>-source.zip —— 源码包：完整仓库源码 + 测试 + 文档，无构建产物
 # 用法：bash package.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 OUT="$ROOT/bin/Release/net8.0"
+VERSION="$(grep -E '^version:' "$ROOT/manifest.yml" | awk '{print $2}')"
+SRCZIP="$ROOT/ClassSidePocket-${VERSION}-source.zip"
 
 echo "==> 构建"
 DOTNET_BIN="${DOTNET_BIN:-dotnet}"
@@ -21,33 +25,48 @@ if ! grep -q "CompiledAvaloniaXaml" "$OUT/ClassSidePocket.dll"; then
 fi
 echo "    OK：CompiledAvaloniaXaml 存在"
 
-echo "==> 把源码复制到输出目录的 src/"
+# 程序包准备：清掉旧打包方式残留的 src/ 与 README 副本（0.10.7-dev 起程序包不含源码与文档）
+echo "==> 清理输出目录残留"
 rm -rf "$OUT/src"
-mkdir -p "$OUT/src"
-(
-  cd "$ROOT"
-  tar cf - \
-    --exclude='bin' --exclude='obj' --exclude='preview.png' \
-    --exclude='*.cipx' --exclude='*.zip' --exclude='verification' \
-    --exclude='docs' --exclude='.git' \
-    --exclude='*蓝图*' --exclude='*计划*' --exclude='HANDOFF*' \
-    --exclude='*.md~' \
-    .
-) | (cd "$OUT/src" && tar xf -)
+rm -f "$OUT/README.md"
+for need in manifest.yml icon.png LICENSE; do
+  if [ ! -f "$OUT/$need" ]; then
+    echo "错误：构建输出缺少 $need（csproj 复制规则被改动？）" >&2
+    exit 1
+  fi
+done
+echo "    OK：manifest / icon / LICENSE 齐备，无源码残留"
 
-# 防泄漏闸门：内部规划文档一律不得进入发布包（含蓝图 / 支线计划 / 交接记录）
-echo "==> 校验源码无内部计划文档"
-if find "$OUT/src" -maxdepth 1 \( -name '*蓝图*' -o -name '*计划*' -o -name 'HANDOFF*' \) | grep -q .; then
-  echo "错误：src/ 里发现了内部计划文档，禁止打包。" >&2
+# 防泄漏闸门：内部规划文档一律不得进入发布物（含蓝图 / 支线计划 / 交接记录）
+echo "==> 校验发布物无内部计划文档"
+if find "$ROOT" -maxdepth 1 \( -name '*蓝图*' -o -name '*计划*' -o -name 'HANDOFF*' \) | grep -q .; then
+  echo "错误：仓库根发现内部计划文档，禁止打包。" >&2
   exit 1
 fi
 echo "    OK：无内部计划文档"
 
-echo "==> 打包"
+echo "==> 打程序包（cipx / zip）"
 rm -f "$ROOT/ClassSidePocket.cipx" "$ROOT/ClassSidePocket.zip"
-(cd "$OUT" && zip -q -r "$ROOT/ClassSidePocket.cipx" . -x 'publish/*')
+(cd "$OUT" && zip -q -r "$ROOT/ClassSidePocket.cipx" . -x 'publish/*' -x 'src/*' -x 'README.md')
 cp "$ROOT/ClassSidePocket.cipx" "$ROOT/ClassSidePocket.zip"
 
+echo "==> 打源码包（source.zip）"
+rm -f "$SRCZIP"
+(cd "$ROOT" && zip -q -r "$SRCZIP" . \
+  -x 'bin/*' -x 'obj/*' -x '.git/*' \
+  -x '*.cipx' -x '*.zip' -x 'preview.png')
+
+echo "==> 校验程序包不含源码 / 文档"
+if unzip -l "$ROOT/ClassSidePocket.cipx" | grep -qE '\bsrc/|README|CHANGELOG'; then
+  echo "错误：程序包里混入了源码或文档，代码与程序未分割干净。" >&2
+  exit 1
+fi
+if unzip -l "$SRCZIP" | grep -qE 'bin/.*\.dll|\.git/'; then
+  echo "错误：源码包里混入了构建产物或仓库数据库。" >&2
+  exit 1
+fi
+echo "    OK：两类发布物互不掺杂"
+
 echo "==> 完成"
-ls -lh "$ROOT/ClassSidePocket.cipx"
-md5sum "$ROOT/ClassSidePocket.cipx"
+ls -lh "$ROOT/ClassSidePocket.cipx" "$SRCZIP"
+md5sum "$ROOT/ClassSidePocket.cipx" "$SRCZIP"

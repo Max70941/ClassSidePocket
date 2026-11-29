@@ -42,13 +42,11 @@
         <None Update="manifest.yml">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
-        <None Update="README.md">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-        </None>
         <None Update="icon.png">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
-        <!-- LICENSE 必须出现在 cipx 根层：README 的 [GPL-3.0](LICENSE) 链接与 GPL 源码提供义务都指向它 -->
+        <!-- LICENSE 必须出现在 cipx 根层：GPL 源码提供义务指向它。
+             README / README.demo 不进 cipx：程序包只装程序，文档随源码（GitHub / 源码 zip）分发 -->
         <None Update="LICENSE">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
