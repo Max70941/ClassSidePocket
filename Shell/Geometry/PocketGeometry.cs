@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Avalonia;
 
 namespace ClassSidePocket.Shell.Geometry;
@@ -77,6 +78,28 @@ public static class PocketGeometry
         var x = Math.Clamp(current.X, xMin, Math.Max(xMin, xMax));
         var y = Math.Clamp(current.Y, yMin, yMax);
         return new PixelPoint(x, y);
+    }
+
+    /// <summary>
+    /// 位置存档有效性判定（0.10.7-dev 修「重启跳左上角」）：
+    /// 一个位置只有落在<b>任意一块</b>屏幕工作区内才算有效（窗口左上角可见）。
+    /// 多屏含负坐标（左侧副屏）天然覆盖。
+    /// </summary>
+    /// <remarks>
+    /// 调用方约定：<paramref name="workingAreas"/> 为空 = 拿不到屏幕信息，
+    /// 由调用方短路放行（本函数对空列表一律返回 false，保持纯函数语义）。
+    /// </remarks>
+    public static bool IsPositionOnAnyScreen(PixelPoint position, IReadOnlyList<PixelRect> workingAreas)
+    {
+        foreach (var area in workingAreas)
+        {
+            if (area.Contains(position))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

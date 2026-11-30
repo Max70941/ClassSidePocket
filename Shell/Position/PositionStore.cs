@@ -1,5 +1,6 @@
 
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
@@ -51,6 +52,13 @@ public sealed class PositionStore(
     /// PositionChanged 不触发保存）。之前直接给 win.Position 赋值，启动摆位被当成用户拖动
     /// → SaveGate 记 pending → 稳定期结束补报时把 WM 尚未稳定的瞬态位置写进存档，
     /// 一次污染之后每次重启都恢复到错位。
+    /// <para>
+    /// 0.10.7-dev 追加存档有效性防线（「一直没修好」的根治）：
+    /// ① 存档位置不在任何屏幕工作区内 → 视为无效档走默认位置；
+    /// ② 磁吸模式下存档 X 恒为「右缘 − 宽 − 边距」的算式结果，(0,0) 只能是启动期污染
+    ///    （一体机开机分辨率切换窗口期，Screens 未就绪时钳制把窗口压到原点后落盘），
+    ///    直接判废——用户把窗口精确拖到 (0,0) 只可能发生在自由模式。
+    /// </para>
     /// </remarks>
     public void Restore(bool collapsed, double collapsedSize)
     {
@@ -83,7 +91,20 @@ public sealed class PositionStore(
             return;
         }
 
-        if (s.Left >= 0 && s.Top >= 0)
+        var archiveValid = s.Left >= 0 && s.Top >= 0;
+        if (archiveValid)
+        {
+            var areas = AllWorkingAreas();
+            // 拿不到屏幕信息（areas 为空）时放行旧档，不误伤正常路径
+            archiveValid = areas.Length == 0
+                || PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(s.Left, s.Top), areas);
+            if (archiveValid && s.PositionMode == 1 && s.Left == 0 && s.Top == 0)
+            {
+                archiveValid = false; // 磁吸模式下 (0,0) 必为污染档
+            }
+        }
+
+        if (archiveValid)
         {
             SetPosition(new PixelPoint(s.Left, s.Top));
             // 展开态整窗可见（存档可能来自别的屏幕 / 更旧的钳制口径）；
@@ -98,8 +119,15 @@ public sealed class PositionStore(
     /// <summary>
     /// 启动位置校正（ATI「周期重评」思路，0.10.4-dev 新增）：
     /// 窗口打开后的前几秒里，窗口管理器 / 宿主主窗口可能在多个时机覆盖启动位置
-    /// （Opened 一次校正挡不住全部）。稳定期内每 500ms 校正一次、共 8 次，
-    /// 把窗口拉回存档位置；稳定期结束（<see cref="ArmAfterWarmup"/>）即停。
+    /// （Opened 一次校正挡不住全部）。稳定期内每 500ms 校正一次、共 <see cref="StartupCorrectionTimes"/> 次，
+    /// 把窗口拉回存档位置。
+    /// <para>
+    /// 0.10.7-dev 修两点：
+    /// ① 之前「稳定期结束（Arm）即停」导致校正窗口实际只有 0.5~1 秒——宿主更晚的覆盖
+    ///    （主窗口重排、主题加载后的重摆）无人纠正；现在跑满全程，不再被 Arm 掐断；
+    /// ② 用户新增 <see cref="StopStartupCorrection"/>：拖动收尾 / 设置页改坐标时停止校正，
+    ///    防止校正把用户刚摆好的位置又弹回存档点。
+    /// </para>
     /// </summary>
     public void BeginStartupCorrection()
     {
@@ -113,10 +141,10 @@ public sealed class PositionStore(
         _startupCorrection.Tick += (_, _) =>
         {
             remain--;
-            // 稳定期已结束（开闸落盘）或次数用完：停止校正
-            if (remain <= 0 || _saveGate.IsOpen)
+            // 次数用完（或中途被用户动作停止）：结束校正
+            if (remain <= 0 || _startupCorrection is null)
             {
-                _startupCorrection!.Stop();
+                _startupCorrection?.Stop();
                 _startupCorrection = null;
                 return;
             }
@@ -126,10 +154,17 @@ public sealed class PositionStore(
         _startupCorrection.Start();
     }
 
+    /// <summary>用户明确摆位（拖动收尾 / 设置页改坐标）后调用：校正立即停止，不与用户抢窗口。</summary>
+    public void StopStartupCorrection()
+    {
+        _startupCorrection?.Stop();
+        _startupCorrection = null;
+    }
+
     private DispatcherTimer? _startupCorrection;
 
-    /// <summary>启动位置校正次数（500ms × 8 = 前 4 秒兜底）。</summary>
-    private const int StartupCorrectionTimes = 8;
+    /// <summary>启动位置校正次数（500ms × 10 = 前 5 秒兜底）。</summary>
+    private const int StartupCorrectionTimes = 10;
 
     /// <summary>
     /// 窗口打开后校验一次位置：若启动时设置的位置被窗口管理器覆盖了，再拉回来。
@@ -152,8 +187,11 @@ public sealed class PositionStore(
     }
 
     /// <summary>设置页改了 X / Y 之后，把窗口挪过去。</summary>
+    /// <remarks>0.10.7-dev：先停启动校正，否则前 5 秒内在设置页改坐标会被校正弹回存档点。</remarks>
     public void ApplyFromSettings()
     {
+        StopStartupCorrection();
+
         var s = S;
         if (s is null || s.Left < 0 || s.Top < 0)
         {
@@ -265,6 +303,16 @@ public sealed class PositionStore(
             return;
         }
 
+        // 0.10.7-dev 落盘防线：当前位置与所有屏幕工作区都无交集 = 瞬态垃圾
+        // （屏幕枚举异常 / 宿主干扰期的钳制产物），绝不能进档——一次污染
+        // 会让之后每次重启都恢复到错位（「重启跳左上角一直没修好」的根因链）。
+        // 用户拖动路径有拖动期钳制兜底，不会走到这里被误拦。
+        var areas = AllWorkingAreas();
+        if (areas.Length > 0 && !PocketGeometry.IsPositionOnAnyScreen(win.Position, areas))
+        {
+            return;
+        }
+
         s.Left = win.Position.X;
         s.Top = win.Position.Y;
         s.SnapTop = s.PositionMode == 1 ? win.Position.Y : -1;
@@ -344,6 +392,10 @@ public sealed class PositionStore(
 
     /// <summary>当前是否还在启动稳定期内（稳定期内 Save 只记 pending 不落盘）。</summary>
     public bool IsInWarmup => !_saveGate.IsOpen;
+
+    /// <summary>所有屏幕的工作区（物理像素）。拿不到时返回空数组，调用方按「无法判定」放行。</summary>
+    private PixelRect[] AllWorkingAreas() =>
+        Win?.Screens.All.Select(a => a.WorkingArea).ToArray() ?? Array.Empty<PixelRect>();
 
     /// <summary>
     /// 当前屏幕工作区（物理像素）。拖动手势用它做拖动中的位置钳制；

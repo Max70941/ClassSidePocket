@@ -511,6 +511,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost
     /// <param name="force">true = 用户拖动收尾，绕过启动稳定期立即落盘。</param>
     public void SaveBounds(bool force = false)
     {
+        // 0.10.7-dev：用户明确摆位 = 启动校正退场，否则前 5 秒内拖完会被校正弹回存档点
+        if (force)
+        {
+            _position.StopStartupCorrection();
+        }
+
         _position.ApplyPositionMode();
         // 0.10.6-dev 补：ApplyPositionMode 的两种模式都只保证 40px 半露口径——
         // 自由模式 EnsureOnScreen 默认 fullyVisible=false，磁吸模式 SnapRight 的 y 上限

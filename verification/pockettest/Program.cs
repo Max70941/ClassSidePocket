@@ -185,6 +185,16 @@ T("最后一节已下课、放学项未到也算放学",
   && TimetableDataBuilder.AllTimeItemsPassed(new[] { new TimeSpan(17, 0, 0) }, new TimeSpan(17, 10, 0)));
 T("空时间表视为已结束", TimetableDataBuilder.AllTimeItemsPassed(Array.Empty<TimeSpan>(), TimeSpan.Zero));
 
+// ============ 位置存档防线（0.10.7-dev 修「重启跳左上角一直没修好」）============
+G("IsPositionOnAnyScreen");
+PixelRect[] dualAreas = { new(0, 0, 1920, 1040), new(-1920, 0, 1920, 1040) };
+T("主屏界内有效", PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(1350, 400), dualAreas));
+T("左侧副屏（负坐标）有效", PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(-800, 300), dualAreas));
+T("完全出界无效（右外）", !PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(5000, 400), dualAreas));
+T("完全出界无效（下方）", !PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(500, 5000), dualAreas));
+T("空屏列表一律无效（调用方须短路放行）",
+  !PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(100, 100), Array.Empty<PixelRect>()));
+
 // ============ 结果 ============
 Console.WriteLine();
 Console.WriteLine($"==== {passed} 通过 / {failed} 失败 ====");
