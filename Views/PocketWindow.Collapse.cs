@@ -257,6 +257,7 @@ public partial class PocketWindow
     /// </remarks>
     private void BeginDragVisual()
     {
+        CancelDockForDrag(); // 拖动 = 明确位置意图：解除收边（不摆回恢复点），本节课不再自动收（0.10.9-dev）
         _dragVisualActive = true;
         _settleTimer.Stop();
         _dragArea = _position.GetWorkingArea();
@@ -369,6 +370,12 @@ public partial class PocketWindow
 
         _collapsed = collapsed;
 
+        // 收边态下切换收起 / 展开：尺寸变了，把手位要重算（0.10.9-dev）
+        if (_position.IsDocked)
+        {
+            RefreshDockedPosition();
+        }
+
         // 展开后按当前卡片重新套用尺寸（收起前可能是紧凑尺寸）
         if (!collapsed)
         {
@@ -445,5 +452,6 @@ public partial class PocketWindow
         Height = CollapsedSize;
         SetPositionKeepingRightEdge(oldWidth, CollapsedSize);
         ApplyCollapsedVisual();
+        RefreshDockedPosition(); // 收边态改图标边长：把手位跟随重算（0.10.9-dev）
     }
 }

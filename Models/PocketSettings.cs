@@ -34,9 +34,10 @@ public class PocketSettings
     public double Height { get; set; } = 460;
 
     /// <summary>
-    /// 窗口层级：0 = 普通，1 = 置顶，2 = 置底（贴在桌面层，不遮挡其它窗口）。
+    /// 窗口层级：0 = 普通，1 = 置顶，2 = 置底（贴在桌面层，不遮挡其它窗口），
+    /// 3 = 跟随主窗口（0.10.9-dev 起的默认档：镜像 ClassIsland 的窗口层级设置）。
     /// </summary>
-    public int Layer { get; set; } = 1;
+    public int Layer { get; set; } = 3;
 
     /// <summary>
     /// 旧版的置顶开关，升级时迁移到 <see cref="Layer"/>。
@@ -117,9 +118,16 @@ public class PocketSettings
     public bool SwipeLayeredGradient { get; set; } = true;
 
     /// <summary>
-    /// 显示策略：0 = 常显（不受主程序影响），1 = 跟随主界面显隐，2 = 上课时自动隐藏。
+    /// 显示策略：0 = 常显（不受主程序影响），1 = 跟随主界面显隐，2 = 自定义（上课行为见 <see cref="ClassBehavior"/>）。
     /// </summary>
     public int DisplayMode { get; set; } = 1;
+
+    /// <summary>
+    /// 「自定义」显示策略下的上课行为（0.10.9-dev 新增）：0 = 保持显示，
+    /// 1 = 上课自动隐藏（0.10.8 及以前 DisplayMode=2 的原语义，默认值兼容老存档），
+    /// 2 = 上课收到屏幕右缘（整窗滑出只留一条把手，悬停拉回）。
+    /// </summary>
+    public int ClassBehavior { get; set; } = 1;
 
     /// <summary>
     /// 锁定位置：开启后收起的小图标不可拖动，位置只由设置里的坐标决定。

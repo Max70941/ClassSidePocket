@@ -168,15 +168,38 @@ public partial class WindowSettingsWindow : Window
 
         LeftBox.Text = settings.Left >= 0 ? settings.Left.ToString() : "";
         TopBox.Text = settings.Top >= 0 ? settings.Top.ToString() : "";
-        LayerCombo.SelectedIndex = Math.Clamp(settings.Layer, 0, 2);
+        LayerCombo.SelectedIndex = Math.Clamp(settings.Layer, 0, (int)WindowLayer.FollowHost);
         DisplayModeCombo.SelectedIndex = Math.Clamp(settings.DisplayMode, 0, 2);
+        ClassBehaviorCombo.SelectedIndex = Math.Clamp(settings.ClassBehavior, 0, 2);
         PositionModeCombo.SelectedIndex = Math.Clamp(settings.PositionMode, 0, 1);
         SnapOffsetXBox.Text = settings.SnapOffsetX.ToString("0");
         SnapTopBox.Text = settings.SnapTop >= 0 ? settings.SnapTop.ToString("0") : "";
         LockPositionCheck.IsChecked = settings.LockPosition;
 
         UpdateCompactFieldsEnabled();
+        UpdateClassBehaviorEnabled();
         UpdateCurtainTargets();
+    }
+
+    /// <summary>「上课时」三选一仅在自定义策略下可用。</summary>
+    private void UpdateClassBehaviorEnabled()
+        => ClassBehaviorHost.IsEnabled = DisplayModeCombo.SelectedIndex == 2;
+
+    private void LayerCombo_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (!_loading)
+        {
+            ApplyLive();
+        }
+    }
+
+    private void DisplayModeCombo_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        UpdateClassBehaviorEnabled();
+        if (!_loading)
+        {
+            ApplyLive();
+        }
     }
 
     private void ApplyLive()
@@ -223,9 +246,10 @@ public partial class WindowSettingsWindow : Window
             settings.Top = top;
         }
 
-        settings.Layer = Math.Clamp(LayerCombo.SelectedIndex < 0 ? 1 : LayerCombo.SelectedIndex, 0, 2);
+        settings.Layer = Math.Clamp(LayerCombo.SelectedIndex < 0 ? (int)WindowLayer.FollowHost : LayerCombo.SelectedIndex, 0, (int)WindowLayer.FollowHost);
         settings.IsTopmost = settings.Layer == (int)WindowLayer.Topmost;
         settings.DisplayMode = Math.Clamp(DisplayModeCombo.SelectedIndex < 0 ? 1 : DisplayModeCombo.SelectedIndex, 0, 2);
+        settings.ClassBehavior = Math.Clamp(ClassBehaviorCombo.SelectedIndex < 0 ? 1 : ClassBehaviorCombo.SelectedIndex, 0, 2);
         settings.LockPosition = LockPositionCheck.IsChecked == true;
 
         settings.PositionMode = Math.Clamp(PositionModeCombo.SelectedIndex < 0 ? 0 : PositionModeCombo.SelectedIndex, 0, 1);

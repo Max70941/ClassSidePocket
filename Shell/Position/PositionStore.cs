@@ -26,8 +26,45 @@ public sealed class PositionStore(
     private bool _snapping;          // 程序主动摆位中：位置事件不触发保存
     private readonly SaveGate _saveGate = new(); // 启动稳定期（ATI 同款，防瞬态污染存档）
 
+    // ---- 上课收边（0.10.9-dev）----
+    private bool _docked;                     // 当前处于收边态（把手露在屏内）
+    private bool _dockAnimating;              // 收边 / 展开动画进行中
+    private PixelPoint _preDockPosition;      // 收边前的位置（Undock 回这里）
+
     private Window? Win => window();
     private PocketSettings? S => settings();
+
+    /// <summary>当前是否处于上课收边态（收边期间禁止写档——0.10.8 的教训：临时态位置进存档 = 污染）。</summary>
+    public bool IsDocked => _docked;
+
+    /// <summary>收边 / 展开动画是否进行中（同样禁止写档与钳制拉回）。</summary>
+    public bool IsDockAnimating => _dockAnimating;
+
+    /// <summary>收边前的位置（Undock 的恢复点）。</summary>
+    public PixelPoint PreDockPosition => _preDockPosition;
+
+    /// <summary>
+    /// 进入收边流程：记住当前位置作为恢复点（重复收边不覆盖首次记录），
+    /// 停掉启动位置校正（收边是程序主动摆位，不与启动校正抢窗口）。
+    /// 目标位与动画由窗口侧驱动（<see cref="PocketGeometry.DockPosition"/>）。
+    /// </summary>
+    public void BeginDock()
+    {
+        if (!_docked)
+        {
+            var win = Win;
+            _preDockPosition = win is null ? new PixelPoint(0, 0) : win.Position;
+        }
+
+        _docked = true;
+        StopStartupCorrection();
+    }
+
+    /// <summary>动画步进时更新动画标志（由窗口侧收边动画驱动）。</summary>
+    public void SetDockAnimating(bool animating) => _dockAnimating = animating;
+
+    /// <summary>离开收边态（Undock 已开始，恢复点保留给下次收边）。</summary>
+    public void EndDock() => _docked = false;
 
     /// <summary>当前窗口的缩放比（所在屏幕优先，取不到退主屏 / 1.0）。</summary>
     public double Scaling
@@ -172,6 +209,12 @@ public sealed class PositionStore(
     /// </summary>
     public void EnsureRestoredPosition()
     {
+        // 收边态的位置不是存档位置（整窗故意滑出屏），启动校正不得拉回
+        if (_docked || _dockAnimating)
+        {
+            return;
+        }
+
         var win = Win;
         var s = S;
         if (win is null || s is null || s.Left < 0 || s.Top < 0)
@@ -207,6 +250,12 @@ public sealed class PositionStore(
     /// </summary>
     public void ApplyPositionMode(bool save = false)
     {
+        // 收边态不参与位置模式归位：磁吸会把收边的窗口拉回屏内，与收边语义冲突
+        if (_docked || _dockAnimating)
+        {
+            return;
+        }
+
         var s = S;
         var win = Win;
         if (s is null || win is null)
@@ -251,6 +300,12 @@ public sealed class PositionStore(
     /// </summary>
     public void EnsureOnScreen(bool fullyVisible = false)
     {
+        // 收边态主体故意出屏（只留把手），钳制会把它拉回屏内、毁掉收边
+        if (_docked || _dockAnimating)
+        {
+            return;
+        }
+
         var win = Win;
         if (win is null)
         {
@@ -289,6 +344,13 @@ public sealed class PositionStore(
     /// <param name="force">true = 绕过启动稳定期立即落盘（用户拖动等明确意图）。</param>
     public void Save(BoundsTarget target = BoundsTarget.Normal, bool force = false)
     {
+        // 上课收边是临时态：收边中的位置（含动画中间值）绝不进档，
+        // 恢复点在 BeginDock 时已记住，下课 / 悬停拉回后由正常路径落盘
+        if (_docked || _dockAnimating)
+        {
+            return;
+        }
+
         // 启动稳定期：HWND 刚创建的级联位 / 测量重定位 / 管理器钳制都是瞬态值，
         // 此时落盘会污染存档（重启跳错位）。拦下只记 pending，到点补报一次。
         if (!_saveGate.TryPass(target, force))

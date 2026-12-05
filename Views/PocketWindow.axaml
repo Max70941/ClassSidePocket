@@ -184,7 +184,9 @@
         </Style>
     </Window.Styles>
 
-    <Grid Name="RootGrid">
+    <Grid Name="RootGrid"
+          PointerEntered="Root_OnPointerEntered"
+          PointerExited="Root_OnPointerExited">
 
         <!-- ===== 自定义背景图层（会被磨砂处理） ===== -->
         <Border Name="BackgroundImageHost"
@@ -295,6 +297,15 @@
                 </Grid>
             </Grid>
         </Border>
+
+        <!-- ===== 上课收边把手（0.10.9-dev）：整窗滑出右缘后露出的提示条，悬停拉回 ===== -->
+        <Border Name="DockHandleBar"
+                IsVisible="False"
+                Width="6"
+                HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                CornerRadius="3,0,0,3"
+                Background="{DynamicResource AccentBrush}" Opacity="0.9"
+                ToolTip.Tip="上课已收边 · 悬停拉回" />
 
         <!-- ===== 通用弹层：卡片内表单（内容由 SheetService 填充） ===== -->
         <Grid Name="SheetHost" IsVisible="False" Background="#66000000"

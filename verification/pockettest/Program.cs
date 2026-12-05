@@ -5,6 +5,7 @@ using ClassSidePocket.Models;
 using ClassSidePocket.Cards.Timetable;
 using ClassSidePocket.Oobe;
 using ClassSidePocket.PresentationModes;
+using ClassSidePocket.Shell.Bridge;
 using ClassSidePocket.Shell.Drag;
 using ClassSidePocket.Shell.Geometry;
 
@@ -194,6 +195,71 @@ T("完全出界无效（右外）", !PocketGeometry.IsPositionOnAnyScreen(new Pi
 T("完全出界无效（下方）", !PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(500, 5000), dualAreas));
 T("空屏列表一律无效（调用方须短路放行）",
   !PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(100, 100), Array.Empty<PixelRect>()));
+
+// ============ 宿主可见性三态判定（0.10.9-dev 修「跟随主界面从不触发」）============
+G("EvaluateHostVisibility");
+// CI 2.1.0 隐藏主界面不 Hide() 窗口，只把内容根 GridRoot.IsVisible 置 false：
+// 窗口可见 + 内容根不可见 = 宿主认为主界面已隐藏（旧实现只看窗口恒为可见 = 病根）
+T("窗口隐藏 = 不可见",
+  !HostBridge.EvaluateHostVisibility(false, true, null));
+T("窗口可见但内容根隐藏 = 不可见（2.1.0 样式隐藏的真实形态）",
+  !HostBridge.EvaluateHostVisibility(true, false, null));
+T("窗口与内容根都可见 = 可见",
+  HostBridge.EvaluateHostVisibility(true, true, null));
+T("目标可见性 false（新版动画起播）= 立即判定隐藏",
+  !HostBridge.EvaluateHostVisibility(true, true, false));
+T("目标可见性 true 且内容根可见 = 可见",
+  HostBridge.EvaluateHostVisibility(true, true, true));
+
+// ============ 上课收边几何（0.10.9-dev 新功能）============
+G("DockPosition");
+var dockArea = new PixelRect(0, 0, 1920, 1040);
+T("收边位 = 右缘留把手（y 不动）",
+  PocketGeometry.DockPosition(new PixelPoint(1500, 300), 460, 1.0, dockArea)
+  == new PixelPoint(1920 - 6, 300));
+T("收边位 y 超出屏幕下缘时钳回",
+  PocketGeometry.DockPosition(new PixelPoint(1500, 2000), 460, 1.0, dockArea).Y
+  == dockArea.Bottom - 460);
+T("125% 缩放把手 ≥ 6 物理像素",
+  PocketGeometry.DockPosition(new PixelPoint(1500, 300), 460, 1.25, dockArea).X == 1920 - 8);
+T("窗口比屏幕高时 y 钳到顶且区间不反转",
+  PocketGeometry.DockPosition(new PixelPoint(1500, 500), 1600, 1.0, dockArea).Y == 0);
+T("负坐标工作区（左侧副屏不适用收边，但公式不炸）",
+  PocketGeometry.DockPosition(new PixelPoint(-1500, 300), 460, 1.0, new PixelRect(-1920, 0, 1920, 1040)).X
+  == -1920 + 1920 - 6);
+
+G("IsDockedPosition");
+T("把手位判定命中",
+  PocketGeometry.IsDockedPosition(new PixelPoint(1920 - 6, 300), 1.0, dockArea));
+T("屏内普通位置不算收边",
+  !PocketGeometry.IsDockedPosition(new PixelPoint(1500, 300), 1.0, dockArea));
+
+// ============ 置底判定：下方有外来普通窗口才算被顶起（0.10.9-dev，ATI 思路）============
+G("IsRaisedAboveForeignWindow");
+T("下方只有桌面 Shell / 本进程窗口 = 没被顶起（不再每秒扰动 Z 序）",
+  !PocketGeometry.IsRaisedAboveForeignWindow(new[]
+  {
+      new ZOrderWindowInfo(false, true, false, false),
+      new ZOrderWindowInfo(true, false, false, false)
+  }));
+T("下方有外来普通窗口 = 被顶起，需要压回",
+  PocketGeometry.IsRaisedAboveForeignWindow(new[]
+  {
+      new ZOrderWindowInfo(false, true, false, false),
+      new ZOrderWindowInfo(false, false, false, false)
+  }));
+T("置顶带 / NOACTIVATE 窗口不算遮挡（跳过继续向下看）",
+  PocketGeometry.IsRaisedAboveForeignWindow(new[]
+  {
+      new ZOrderWindowInfo(false, false, true, false),
+      new ZOrderWindowInfo(false, false, false, true),
+      new ZOrderWindowInfo(false, false, false, false)
+  }));
+T("下方只有置顶带窗口 = 没被顶起",
+  !PocketGeometry.IsRaisedAboveForeignWindow(new[]
+  {
+      new ZOrderWindowInfo(false, false, true, false)
+  }));
 
 // ============ 结果 ============
 Console.WriteLine();

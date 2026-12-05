@@ -6,28 +6,34 @@ using ClassIsland.Shared;
 using ClassIsland.Shared.Enums;
 using ClassSidePocket.Models;
 using ClassSidePocket.Shell.Bridge;
+using ClassSidePocket.Shell.Position;
 
 namespace ClassSidePocket.Shell.DisplayPolicy;
 
 /// <summary>
-/// 显示策略服务：0 = 常显（不受主程序影响），1 = 跟随主界面显隐，2 = 上课时自动隐藏。
+/// 显示策略服务：0 = 常显（不受主程序影响），1 = 跟随主界面显隐，2 = 自定义（上课行为三选一）。
 /// </summary>
 /// <remarks>
 /// 红线（HANDOFF §2⑦）：显示策略是三态不是布尔，退回布尔会丢掉「上课时隐藏」。
-/// 「上课」判定与下课提醒一致：TimeType == 0；事件源 OnClass / OnBreakingTime / OnAfterSchool。
+/// 「上课」判定与下课提醒一致：<see cref="TimeState.OnClass"/>；事件源 OnClass / OnBreakingTime / OnAfterSchool。
 /// </remarks>
 /// <remarks>
-/// 0.10.4-dev 显隐修正：①「上课」判定改用 <c>CurrentState == TimeState.OnClass</c>——
-/// 之前用 <c>CurrentTimeLayoutItem?.TimeType == 0</c>，CI 在边界时刻可能返回空项
-/// （Empty 的 TimeType 默认枚举值恰好是 0 = 上课），导致放学后/无课时段被误判为
-/// "正在上课"而隐藏；②LessonsService 获取失败不再永远放弃，轮询里惰性重试——
-/// 插件加载早于 CI 服务注册时，之前整个会话都不会再拿到服务（表现为上课从不隐藏）。
+/// 0.10.9-dev 显隐根治（修「跟随主界面从不触发」）：
+/// ① mode 1 读数源从 <c>mainWindow.IsVisible</c> 换成 <see cref="HostBridge.GetHostContentVisible"/>——
+///    CI 2.x 隐藏主界面不 Hide() 窗口，只把内容根 GridRoot.IsVisible 置 false，窗口恒可见，
+///    旧读数永远判「主界面可见」，这条策略从诞生起就没生效过；
+/// ② 轮询 300ms → 60ms（只是一次属性读，与 ATI FollowHost 的 50ms 对齐）；
+/// ③ mode 2 语义升级为「自定义」：<see cref="PocketSettings.ClassBehavior"/> 三选一
+///    （保持显示 / 自动隐藏 / 收到屏幕右缘），收边走 <see cref="IDockController"/>；
+/// ④ <see cref="ToggleMainWindow"/> 改为翻转宿主 IsMainWindowVisible 设置（CI 的正规开关路径），
+///    不再硬 Hide/Show 宿主主窗。
 /// </remarks>
 public sealed class DisplayPolicyService(
     Func<PocketSettings?> settings,
     Func<Window?> window,
     Action? onShown = null,
-    Func<bool>? isBusy = null)
+    Func<bool>? isBusy = null,
+    IDockController? dock = null)
 {
     private ILessonsService? _lessons;
     private bool _lastMainVisible = true;
@@ -35,21 +41,33 @@ public sealed class DisplayPolicyService(
 
     /// <summary>
     /// 用户通过托盘「隐藏」主动藏起了面板（0.10.6-dev）。置位后所有自动恢复路径
-    /// （上课结束轮询、下课事件、提醒结束恢复、策略重评）都不再把窗口拉回来——
-    /// 之前「上课时隐藏」模式每 300ms 重评「非上课就该显示」，托盘刚藏掉立刻被 Restore，
-    /// 表现为手动隐藏失效 / 窗口自己弹回来。托盘「显示」清除该标志。
+    /// （上课结束轮询、下课事件、提醒结束恢复、策略重评）都不再把窗口拉回来。
+    /// 托盘「显示」清除该标志。
     /// </summary>
     private bool _userHidden;
+
+    /// <summary>
+    /// 本节课不再自动收边（0.10.9-dev）：用户在上课期间拖动窗口 = 明确的位置意图，
+    /// 不置位的话 60ms 后轮询又会把窗口收回右缘（拖了等于白拖）。上课事件重入时重置。
+    /// </summary>
+    private bool _dockSuppressed;
 
     /// <summary>设置 / 清除「用户手动隐藏」标志（PocketPlugin.ShowPocket / HidePocket 调用）。</summary>
     public void SetUserHidden(bool hidden) => _userHidden = hidden;
 
-    private readonly DispatcherTimer _mainWindowTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    /// <summary>用户明确摆位（拖动收尾）后调用：本节课不再自动收边，下课 / 下次上课时重置。</summary>
+    public void SuppressDockForCurrentClass() => _dockSuppressed = true;
+
+    // 60ms：一次属性读 + 一次枚举比较，成本可忽略；与 ATI FollowHost 的 50ms 同档
+    private readonly DispatcherTimer _mainWindowTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
 
     private Window? Win => window();
     private PocketSettings? S => settings();
 
     private int DisplayMode => Math.Clamp(S?.DisplayMode ?? 1, 0, 2);
+
+    /// <summary>「自定义」策略下的上课行为：0 保持显示 / 1 自动隐藏 / 2 收到屏幕右缘。默认 1 兼容老存档。</summary>
+    private int ClassBehavior => Math.Clamp(S?.ClassBehavior ?? 1, 0, 2);
 
     /// <summary>
     /// 订阅宿主的上课 / 课间 / 放学事件，启动主界面轮询。窗口 OnLoaded 时调用。
@@ -97,13 +115,13 @@ public sealed class DisplayPolicyService(
     }
 
     /// <summary>
-    /// 300ms 轮询统一入口：按当前策略重评一次可见性。
+    /// 60ms 轮询统一入口：按当前策略重评一次可见性。
     /// mode 1 = 主界面可见性变化检测；mode 2 = 上课时间段兜底重评。
     /// </summary>
     private void OnDisplayTick(object? sender, EventArgs e)
     {
         // LessonsService 惰性重试：Start() 时 CI 可能还没注册好服务（插件加载早于宿主），
-        // 拿不到就整个会话都不显隐。每 300ms 再试一次，拿到即挂事件。
+        // 拿不到就整个会话都不显隐。轮询里持续重试，拿到即挂事件。
         if (_lessons is null)
         {
             TryAttachLessons();
@@ -121,20 +139,22 @@ public sealed class DisplayPolicyService(
     }
 
     /// <summary>
-    /// 上课 / 课间 / 放学事件的即时入口。0.10.6-dev 收口：三条触发路径（事件、300ms 轮询、
-    /// 策略重评）全部走 <see cref="SyncClassVisibility"/> 同一份「期望可见性」判定——
-    /// 之前事件路径直接 Hide/Restore，绕过了「拖动中不隐藏」和「用户手动隐藏」两条保护，
-    /// 上课铃响时正在拖窗口会被硬藏、手动藏掉的窗口下课又被拉回来。
-    /// 事件只负责比轮询快，不负责另一套逻辑。
+    /// 上课 / 课间 / 放学事件的即时入口。0.10.6-dev 收口：三条触发路径（事件、轮询、
+    /// 策略重评）全部走 <see cref="SyncClassVisibility"/> 同一份判定——事件只负责比轮询快，
+    /// 不负责另一套逻辑。
     /// </summary>
-    private void OnClassStarted(object? sender, EventArgs e) => SyncClassVisibility();
+    private void OnClassStarted(object? sender, EventArgs e)
+    {
+        _dockSuppressed = false; // 新一节课重新允许自动收边
+        SyncClassVisibility();
+    }
 
     private void OnClassEnded(object? sender, EventArgs e) => SyncClassVisibility();
 
     /// <summary>
     /// 当前是否处于上课时间段。
-    /// 0.10.4-dev：改用 CI 状态机 <see cref="TimeState.OnClass"/> 判定（与上课提醒同一口径），
-    /// 不再读 CurrentTimeLayoutItem——空项的 TimeType 默认值恰为 0（=上课），会造成误隐藏。
+    /// 用 CI 状态机 <see cref="TimeState.OnClass"/> 判定（与上课提醒同一口径），
+    /// 不读 CurrentTimeLayoutItem——空项的 TimeType 默认值恰为 0（=上课），会造成误隐藏。
     /// </summary>
     public bool IsInClassTime()
     {
@@ -149,9 +169,9 @@ public sealed class DisplayPolicyService(
     }
 
     /// <summary>
-    /// 「上课时隐藏」的唯一判定入口（事件、轮询、策略重评三条路径共用）：
-    /// 期望可见 = 非上课 且 用户未手动隐藏；期望 ≠ 实际才动作。
-    /// 拖动 / 弹层进行中不执行隐藏（打断手势还要恢复位置），等下一轮重评。
+    /// 「自定义」策略的唯一判定入口（事件、轮询、策略重评三条路径共用）。
+    /// 期望可见 = 非上课 且 用户未手动隐藏；上课行为按 <see cref="ClassBehavior"/> 三选一。
+    /// 拖动 / 弹层进行中不执行隐藏或收边（打断手势还要恢复位置），等下一轮重评。
     /// </summary>
     public void SyncClassVisibility()
     {
@@ -166,24 +186,58 @@ public sealed class DisplayPolicyService(
             return;
         }
 
-        var desiredVisible = !IsInClassTime() && !_userHidden;
-        if (win.IsVisible == desiredVisible)
+        // 用户手动隐藏期间一律不动（托盘「显示」负责恢复）
+        if (_userHidden)
         {
-            return; // 期望与实际一致，零动作（这是「不闪」的关键：不做无谓的 Show/Hide）
+            return;
         }
 
-        if (!desiredVisible && isBusy?.Invoke() == true)
+        if (!IsInClassTime())
         {
-            return; // 拖动中不藏窗口，拖完 300ms 内会被本轮重评补上
+            // 非上课：回正常态——隐藏的显示、收边的还原
+            if (dock is { IsDocked: true })
+            {
+                dock.Undock();
+            }
+
+            if (!win.IsVisible)
+            {
+                Restore();
+            }
+
+            return;
         }
 
-        if (desiredVisible)
+        if (!win.IsVisible)
         {
-            Restore();
+            return; // 上课中已被用户 / 其它路径隐藏，保持
         }
-        else
+
+        if (isBusy?.Invoke() == true)
         {
-            win.Hide();
+            return; // 拖动 / 弹层中不动作，拖完（或关掉弹层）由轮询补上
+        }
+
+        switch (ClassBehavior)
+        {
+            case 0: // 保持显示：不干预
+                break;
+
+            case 1: // 自动隐藏（0.10.8 及以前 mode 2 的原语义）
+                if (win.IsVisible)
+                {
+                    win.Hide();
+                }
+
+                break;
+
+            case 2: // 收到屏幕右缘（悬停把手可拉回，离开 800ms 再收）
+                if (!_dockSuppressed)
+                {
+                    dock?.DockToEdge();
+                }
+
+                break;
         }
     }
 
@@ -222,34 +276,38 @@ public sealed class DisplayPolicyService(
                 {
                     Restore();
                 }
+
                 break;
 
-            case 1: // 跟随主界面
-                var main = HostBridge.GetMainWindow();
-                if (main is not null)
+            case 1: // 跟随主界面（0.10.9-dev：读数源换成宿主内容根口径）
+                var hostVisible = HostBridge.GetHostContentVisible();
+                if (hostVisible is { } v)
                 {
-                    if (main.IsVisible && !win.IsVisible)
+                    if (v && !win.IsVisible)
                     {
                         Restore();
                     }
-                    else if (!main.IsVisible && win.IsVisible)
+                    else if (!v && win.IsVisible)
                     {
                         win.Hide();
                     }
 
-                    _lastMainVisible = main.IsVisible;
+                    _lastMainVisible = v;
                     _mainVisibleInitialized = true;
                 }
+
                 break;
 
-            case 2: // 上课时隐藏（也走期望重评，与轮询同一份逻辑）
+            case 2: // 自定义（也走期望重评，与轮询同一份逻辑）
                 SyncClassVisibility();
                 break;
         }
     }
 
     /// <summary>
-    /// 轮询主界面可见性（300ms），只在「跟随主界面」策略下工作。
+    /// 轮询宿主主界面可见性（60ms），只在「跟随主界面」策略下工作。
+    /// 0.10.9-dev：读数源从 Window.IsVisible 换成内容根口径（见类注释）——
+    /// CI 2.x 隐藏主界面窗口恒可见，旧读数让这条策略从未触发过。
     /// </summary>
     public void SyncWithMainWindow()
     {
@@ -259,28 +317,33 @@ public sealed class DisplayPolicyService(
         }
 
         var win = Win;
-        var mainWindow = HostBridge.GetMainWindow();
-        if (win is null || mainWindow is null)
+        if (win is null)
         {
             return;
         }
 
-        var visible = mainWindow.IsVisible;
+        var visible = HostBridge.GetHostContentVisible();
+        if (visible is null)
+        {
+            return; // 拿不到宿主主窗（早期启动 / 非 CI）：保持现状
+        }
+
+        var v = visible.Value;
         if (!_mainVisibleInitialized)
         {
-            _lastMainVisible = visible;
+            _lastMainVisible = v;
             _mainVisibleInitialized = true;
             return;
         }
 
-        if (visible == _lastMainVisible)
+        if (v == _lastMainVisible)
         {
             return;
         }
 
-        _lastMainVisible = visible;
+        _lastMainVisible = v;
 
-        if (visible)
+        if (v)
         {
             if (!win.IsVisible)
             {
@@ -295,32 +358,21 @@ public sealed class DisplayPolicyService(
 
     /// <summary>
     /// 显示 / 隐藏 ClassIsland 主界面（控制面板卡的「显示 / 隐藏主界面」入口）。
+    /// 0.10.9-dev：改为翻转宿主的 IsMainWindowVisible 设置——CI 2.x 自己从不 Hide 主窗，
+    /// 主界面右键菜单也是翻转这个设置；硬 Hide 会把宿主的可见性绑定和置底逻辑搞乱。
     /// </summary>
     public void ToggleMainWindow(Action<string>? onMissing = null)
     {
-        var mainWindow = HostBridge.GetMainWindow();
-        if (mainWindow is null)
+        if (!HostBridge.ToggleHostMainWindow())
         {
-            onMissing?.Invoke("找不到主窗口");
-            return;
+            onMissing?.Invoke("当前宿主不支持切换主界面显隐");
         }
 
-        if (mainWindow.IsVisible)
-        {
-            mainWindow.Hide();
-        }
-        else
-        {
-            mainWindow.Show();
-            mainWindow.Activate();
-        }
-
-        _lastMainVisible = mainWindow.IsVisible;
-        _mainVisibleInitialized = true;
+        _mainVisibleInitialized = false; // 下轮轮询重新对齐
     }
 
     /// <summary>
-    /// 下课提醒结束后恢复显示：不抢焦点，只在被「跟随主界面」顺带隐藏时重新显示出来。
+    /// 下课提醒结束后恢复显示：不抢焦点，只在被显隐策略顺带隐藏时重新显示出来。
     /// </summary>
     public void RestoreAfterReminder()
     {
@@ -330,13 +382,21 @@ public sealed class DisplayPolicyService(
             return;
         }
 
-        _mainVisibleInitialized = false;
-        SyncWithMainWindow();
-
-        if (!win.IsVisible)
+        switch (DisplayMode)
         {
-            var mainWindow = HostBridge.GetMainWindow();
-            if (mainWindow is null || mainWindow.IsVisible)
+            case 1:
+                _mainVisibleInitialized = false;
+                SyncWithMainWindow();
+                break;
+            case 2:
+                SyncClassVisibility();
+                break;
+        }
+
+        if (!win.IsVisible && dock is not { IsDocked: true })
+        {
+            var hostVisible = HostBridge.GetHostContentVisible() ?? true;
+            if (hostVisible)
             {
                 Restore();
             }

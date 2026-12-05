@@ -114,27 +114,41 @@
 
                         <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
                             <TextBlock Text="窗口层级" Classes="label" />
-                            <ComboBox Grid.Column="1" Name="LayerCombo" HorizontalAlignment="Stretch">
+                            <ComboBox Grid.Column="1" Name="LayerCombo" HorizontalAlignment="Stretch"
+                                      SelectionChanged="LayerCombo_OnSelectionChanged">
                                 <ComboBoxItem Content="普通窗口（和别的窗口一样）" />
                                 <ComboBoxItem Content="置顶（总在最前面）" />
                                 <ComboBoxItem Content="置底（贴在主窗口后方，不遮挡课件）" />
+                                <ComboBoxItem Content="跟随主窗口（与 ClassIsland 层级设置保持一致）" />
                             </ComboBox>
                         </Grid>
                         <TextBlock Classes="tip"
-                                   Text="「置底」= 贴在 ClassIsland 主窗口正后方：上课开课件、放视频时它不会挡在前面。面板只和主窗口比层级，不会去压桌面图标和任务栏。" />
+                                   Text="「跟随主窗口」= 镜像 ClassIsland 设置里的窗口层级：宿主置底它就置底、宿主置顶它就置顶（0.10.9 起默认，上课时不会一直压在课件上面）。「置底」= 贴在主窗口正后方，只和主窗口比层级，不压桌面图标和任务栏。" />
 
                         <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
                             <TextBlock Text="显示策略" Classes="label" />
                             <StackPanel Grid.Column="1" Spacing="4">
-                                <ComboBox Name="DisplayModeCombo" HorizontalAlignment="Stretch">
+                                <ComboBox Name="DisplayModeCombo" HorizontalAlignment="Stretch"
+                                          SelectionChanged="DisplayModeCombo_OnSelectionChanged">
                                     <ComboBoxItem Content="常显（不受主程序影响）" />
                                     <ComboBoxItem Content="跟随主界面（主界面隐藏时一起隐藏）" />
-                                    <ComboBoxItem Content="上课时自动隐藏（下课 / 放学后恢复）" />
+                                    <ComboBoxItem Content="自定义（上课时按下方规则处理）" />
                                 </ComboBox>
-                                <TextBlock Classes="tip" Margin="0"
-                                           Text="「上课时隐藏」由课程时间表驱动：上课铃响自动藏起来，下课或放学后再出现。" />
+                                <TextBlock Name="ClassBehaviorTip" Classes="tip" Margin="0"
+                                           Text="「跟随主界面」与 ClassIsland 主界面的实际显示状态同步（含上课自动隐藏），主界面出现 / 消失时口袋跟着走。" />
                             </StackPanel>
                         </Grid>
+
+                        <Grid ColumnDefinitions="190,*" Margin="0,6,0,0" Name="ClassBehaviorHost">
+                            <TextBlock Text="上课时" Classes="label" />
+                            <ComboBox Grid.Column="1" Name="ClassBehaviorCombo" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="保持显示（不干预）" />
+                                <ComboBoxItem Content="自动隐藏（下课 / 放学后恢复）" />
+                                <ComboBoxItem Content="收到屏幕右缘（留一条把手，悬停拉回）" />
+                            </ComboBox>
+                        </Grid>
+                        <TextBlock Name="ClassBehaviorTip2" Classes="tip"
+                                   Text="收边说明：整窗滑出屏幕右缘、只留一条 6px 把手，把鼠标移上去自动拉回、离开约一秒后重新收边；上课期间拖动窗口视为手动摆位，本节课不再自动收边。收边位置不会写进存档。" />
 
                         <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
                             <TextBlock Text="位置模式" Classes="label" />

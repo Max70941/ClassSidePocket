@@ -4,6 +4,9 @@ using Avalonia;
 
 namespace ClassSidePocket.Shell.Geometry;
 
+/// <summary>参与置底判定的一条 Z 序窗口描述（运行时由 DesktopLayer 从 Win32 收集）。</summary>
+public readonly record struct ZOrderWindowInfo(bool IsOwnProcess, bool IsShell, bool IsTopmostBand, bool IsNoActivate);
+
 /// <summary>
 /// 窗口几何的纯函数集：DIP ↔ 物理像素换算、贴右缘磁吸、屏幕内钳制。
 /// </summary>
@@ -112,5 +115,56 @@ public static class PocketGeometry
         return new PixelPoint(
             workingArea.Right - width - ToPixels(EdgeMargin, scale),
             workingArea.Y + Math.Max(0, (workingArea.Height - height) / 2));
+    }
+
+    /// <summary>
+    /// 上课收边留在屏幕里的把手宽度（DIP，0.10.9-dev）。
+    /// 6 DIP 在 125% / 150% 缩放下 ≥ 6 物理像素，可点中、可悬停。
+    /// </summary>
+    public const double DockStripDip = 6;
+
+    /// <summary>
+    /// 上课收边的目标位置：整窗滑出右缘，只留 <see cref="DockStripDip"/> 把手露在工作区内。
+    /// y 保持当前高度并钳制在屏幕内。独立于「磁吸右侧」位置模式——收边是上课期间的临时态，
+    /// 收边前位置由 PositionStore 记忆，下课 / 悬停拉回时恢复。
+    /// </summary>
+    public static PixelPoint DockPosition(PixelPoint current, double heightDip, double scale, PixelRect workingArea)
+    {
+        var height = ToPixels(heightDip, scale);
+        var x = workingArea.Right - ToPixels(DockStripDip, scale);
+        var y = Math.Clamp(current.Y, workingArea.Y, Math.Max(workingArea.Y, workingArea.Bottom - height));
+        return new PixelPoint(x, y);
+    }
+
+    /// <summary>
+    /// 判定窗口当前是否处于收边位（左缘已滑到把手带内，主体出屏）。
+    /// 容差 2 物理像素，吸收 SetWindowPos 的取整偏差。
+    /// </summary>
+    public static bool IsDockedPosition(PixelPoint position, double scale, PixelRect workingArea)
+    {
+        var target = workingArea.Right - ToPixels(DockStripDip, scale);
+        return Math.Abs(position.X - target) <= 2;
+    }
+
+    /// <summary>
+    /// 置底判定的纯函数核心（ATI IsRaisedAboveForeignWindow 思路，0.10.9-dev）：
+    /// 沿 Z 序向下扫，只有下方存在“别的进程的普通窗口”才算被顶起来——
+    /// 桌面 Shell / 本进程 / 置顶带 / NOACTIVATE 窗口不构成遮挡，跳过继续向下看。
+    /// 不再要求“紧挨主窗正后方”：CI 设置窗、语音通知窗等任何窗口插进 Z 序时
+    /// 不会误判“不在后方”，也就不会每秒真发 SetWindowPos 扰动 Z 序（闪烁的温床）。
+    /// </summary>
+    public static bool IsRaisedAboveForeignWindow(IReadOnlyList<ZOrderWindowInfo> windowsBelow)
+    {
+        foreach (var w in windowsBelow)
+        {
+            if (w.IsShell || w.IsOwnProcess || w.IsTopmostBand || w.IsNoActivate)
+            {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
     }
 }

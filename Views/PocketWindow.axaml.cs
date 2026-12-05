@@ -23,8 +23,9 @@ namespace ClassSidePocket.Views;
 /// <summary>
 /// ClassSidePocket 主窗口：无边框、可拖动、可调整大小的桌面卡片面板。
 /// 卡片内容由呈现模式填充（normal / swipe 已实装，其余 key 由防御逻辑回落 normal）。
+/// 0.10.9-dev：实现 <see cref="IDockController"/>——上课收边（Dock.cs），由显示策略服务驱动。
 /// </summary>
-public partial class PocketWindow : Window, IShellSurface, IPresentationHost
+public partial class PocketWindow : Window, IShellSurface, IPresentationHost, IDockController
 {
     // 每秒刷新卡片（时钟、AI 解锁）与 Z 序
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
@@ -66,11 +67,14 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost
         // ---- 卡片注册：顺序即下拉框顺序，LegacyIndex 与 0.9.x 的 Mode 编号一致 ----
         var sheets = new SheetService(this);
         Sheets = sheets;
+        // dock: this —— 收边控制器在 OnLoaded 之后才会被调用（轮询 / 上课事件），
+        // 那时 _position / DockHandleBar 都已就绪；构造期绝不触发
         _displayPolicy = new DisplayPolicyService(
             () => _plugin.Settings, () => this,
             onShown: ApplyWindowLayer,        // 显示后当场校正层级：置底不再闪现在课件前面（0.10.3-dev）
             // 拖动 / 弹层进行中不执行上课隐藏，拖完（或关掉弹层）由轮询补上
-            isBusy: () => _drag.IsDragging || sheets.IsOpen);
+            isBusy: () => _drag.IsDragging || sheets.IsOpen,
+            dock: this);
         _layer = new LayerService(() => _plugin.Settings, () => this);
         _position = new PositionStore(() => _plugin.Settings, () => this,
             () => _plugin.SaveSettings(), _bus);
@@ -301,6 +305,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost
         _animationTimer.Stop();
         _warmupTimer.Stop();
         _displayPolicy.Stop();
+        Undock(instant: true); // 收边动画 / 再收计时器一并停掉（0.10.9-dev）
 
         _presentationMode?.Detach();
         foreach (var card in _registry.Cards)
@@ -444,6 +449,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost
 
         // 0.10.2：右缘保持策略可能把窗口留在屏外（变宽 / 从屏外缩小都可能），整窗拉回
         _position.EnsureOnScreen(fullyVisible: true);
+
+        // 收边态改尺寸后把手位跟随重算（0.10.9-dev）
+        if (_position.IsDocked)
+        {
+            RefreshDockedPosition();
+        }
     }
 
     private bool _compactActive;
