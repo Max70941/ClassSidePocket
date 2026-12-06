@@ -254,6 +254,13 @@ public sealed class DisplayPolicyService(
             return;
         }
 
+        // 防御（0.10.9-dev 补缝）：隐藏期间窗口可能带着上课收边态（mode 1 下宿主隐藏
+        // 会把收边中的窗口一并 Hide）。还原位置再显示，否则窗口会出现在右缘把手位。
+        if (dock is { IsDocked: true })
+        {
+            dock.Undock(instant: true);
+        }
+
         win.Show();
         onShown?.Invoke();
     }
@@ -267,6 +274,14 @@ public sealed class DisplayPolicyService(
         if (win is null)
         {
             return;
+        }
+
+        // 离开「自定义」策略时解除上课收边（0.10.9-dev 补缝）：收边是 mode 2 独有的语义，
+        // 切到常显 / 跟随主界面后没有任何路径再负责还原——SyncClassVisibility 对非 mode 2
+        // 直接短路，下课事件也进不来，不处理窗口会永远停在把手位。
+        if (DisplayMode != 2 && dock is { IsDocked: true })
+        {
+            dock.Undock(instant: true);
         }
 
         switch (DisplayMode)
