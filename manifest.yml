@@ -11,7 +11,7 @@ name: ClassSidePocket
 icon: icon.png
 description: 可拖动、可缩放的桌面卡片面板（原浮动侧边栏），集成时间、快捷方式、控制面板、AI 问答、通知事项、课表六张卡片，支持呈现模式切换、天气同步、下课提示与即时生效的设置分组。
 entranceAssembly: "ClassSidePocket.dll"
-url: https://github.com/Max70941
+url: https://github.com/Max70941/ClassSidePocket
 author: Max70941
 version: 0.10.9.1
 apiVersion: 2.1.0.0
