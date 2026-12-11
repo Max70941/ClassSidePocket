@@ -147,6 +147,10 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         _clockTimer.Tick += OnClockTick;
         _animationTimer.Tick += OnAnimationTick;
 
+        // 0.10.9.1：豁免 ClassIsland 全局 OSK 避让——触摸键盘弹出/收起时
+        // OSKIntegration 会平移 TopLevel 内容且可能在收起后残留（详见 OskShiftGuard）
+        OskShiftGuard.Attach(this);
+
         // 渐显动画（0.10.5-dev）：启用时构造期就压到 0，避免 Show 首帧闪白再跳回
         if (_plugin.Settings.EnableShowAnimation)
         {

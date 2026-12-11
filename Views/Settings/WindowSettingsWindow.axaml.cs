@@ -58,6 +58,9 @@ public partial class WindowSettingsWindow : Window
         Instance = this;
         InitializeComponent();
 
+        // 0.10.9.1：豁免 ClassIsland 全局 OSK 避让（触摸键盘平移残留），同 PocketWindow
+        Shell.Layer.OskShiftGuard.Attach(this);
+
         _loading = true;
         LoadValues();
         _loading = false;

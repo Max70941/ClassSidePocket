@@ -55,6 +55,9 @@ public partial class OobeWindow : Window
         InitializeComponent();
         ApplyTheme();
 
+        // 0.10.9.1：豁免 ClassIsland 全局 OSK 避让（触摸键盘平移残留），同 PocketWindow
+        Shell.Layer.OskShiftGuard.Attach(this);
+
         WelcomePage.PointerPressed += WelcomeSkip_OnPointerPressed;
         Closed += (_, _) => _plugin.CompleteOobe();
 

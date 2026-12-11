@@ -4,6 +4,16 @@
 
 > 0.9.x（ClassIsland.Sidebar）为**内部测试版本，未对外发布**；0.10-dev 起更名 ClassSidePocket 并整体重构。
 
+## 0.10.9.1（2026-12-11）
+
+### 修复
+
+- **触摸键盘弹出后整页内容上移、窗口底部只剩磨砂的残留错位（根治）**。根因不在 CSP 的窗口定位：ClassIsland 2.1.0 在 Desktop 启动时注册了进程级 `OSKIntegration`，触摸键盘（TabTip）弹出时会按 `InputPane.OccludedRect` 给**所有 TopLevel 窗口**套 `TranslateTransform(0, diff.Y)`——平移的是内容视觉树、不是窗口本身；而它的还原分支被前置检查「焦点必须是 TextBox」拦住，键盘收起时焦点一旦不在输入框，平移就永久残留，直到下一次「点击输入框 → 键盘弹出 → 收起」完整序列才可能复原。CSP 口袋窗口贴边显示、触摸键盘根本不会遮挡输入框，属于纯误伤。新增 `OskShiftGuard` 并挂到 PocketWindow / OOBE / 窗口设置三个窗口：订阅 `RenderTransform` 属性变化，任何非空写入立即清零（与 OSKIntegration 的 handler 同步执行，不依赖事件顺序）；InputPane 关闭时再延迟兜底清一次。CSP 自身动画都在子元素 RenderTransform 上，不受影响。
+
+### 说明
+
+- 上游同类问题（OSKIntegration 的 Closed 还原被焦点检查拦截、`e.EndRect` 换算与文档不符）后续向 ClassIsland 提 PR 修复；本版先在插件侧实现免疫，不依赖上游审核节奏。
+
 ## 0.10.9.0（2026-12-09）
 
 - **版本号规范化**：`0.10.9-dev` → `0.10.9.0`（适配 ClassIsland 插件市场的 a.b.c.d 四段版本号要求），内容与 0.10.9-dev 一致（含发布后补缝），面向插件市场上架的正式重发。
