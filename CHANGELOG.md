@@ -14,7 +14,8 @@
   3. **直连 AIIsland 公开 API**（新）：通过 `IAIIslandApi.ChatAsync` 走 AIIsland 自己的 AI 通道，Key、模型与联网搜索由 AIIsland 管理。CSP 侧零编译依赖、全反射调用，AIIsland 未安装 / 未启用 / 版本变化都不会影响 CSP 启动。
 - **AIIsland 只读检测**：启动时（可关）读取安装状态与版本号，不修改对方任何配置。设置页与 AI 卡片两个入口都显示「未安装 / 版本过低（需 1.9.0.0+）/ 已安装 · 版本」，各带「重新读取」按钮；`isRequired: false` 的软依赖让 AIIsland 缺席时 CSP 照常加载。
 - **版本分流**：`1.9.0.0 ≤ v < 2.0.0.0` 走基础问答；`v ≥ 2.0.0.0` 标记「深层接口已预留」——思考过程（`Reasoning`）与 Agent 交互选项留到 AI 卡重做时接，本版只调用基础问答。
-- **2.0.0.0+ 快捷入口**：检测到 AIIsland 2.0 及以上时，**控制面板卡片自动补上「AIIsland 助手」「AIIsland 设置」两个入口**（老用户的面板也会补），插件设置页与 AI 卡片里也各有一组同样的按钮。「AIIsland 助手」按 AIIsland 2.0 源码的调用方式实现双通道：优先反射 `IslandAssistantWindow.Open()`（它自己的快捷键处理器也走这个 public static 入口，单例 / 激活 / 聚焦由它处理）；反射失败时读取 AIIsland 的 `assistant-shortcuts.json`（没有就用默认 Ctrl+Alt+A）**模拟一次「打开助手」全局快捷键**。设置按钮走 ClassIsland URI 导航，直接到 `aisettings` 设置页。
+- **2.0.0.0+ 快捷入口**：检测到 AIIsland 2.0 及以上时，**控制面板最前列自动补上「AIIsland 助手」「AIIsland 设置」两个入口**（排在「显示 / 隐藏主界面」之前；老用户的面板也会补并挪到前列），插件设置页与 AI 卡片里也各有一组同样的按钮。入口**仅对 2.0.0.0+ 开放**：卸载或降级后自动从面板移除。「AIIsland 助手」按 AIIsland 2.0 源码的调用方式实现双通道：优先反射 `IslandAssistantWindow.Open()`（它自己的快捷键处理器也走这个 public static 入口，单例 / 激活 / 聚焦由它处理）；反射失败时读取 AIIsland 的 `assistant-shortcuts.json`（没有就用默认 Ctrl+Alt+A）**模拟一次「打开助手」全局快捷键**。设置按钮走 ClassIsland URI 导航，直接到 `aisettings` 设置页。
+- **彩蛋**：检测到 AIIsland 2.0.0.0+ 时，插件设置页与 AI 卡片设置里显示「虚拟形象 PockAi 正在设计中，敬请期待」；README 里也藏了一个折叠彩蛋，同样只对 2.0.0.0+ 用户公示。
 - **时间卡片更名「主页」**：只改显示名称，卡片 ID、结构、行为全部不变。
 
 ### 修复

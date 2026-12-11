@@ -316,6 +316,16 @@ public partial class AiCard : UserControl, ICard
         islandLinks.Children.Add(openIslandWindowButton);
         body.Children.Add(islandLinks);
 
+        // 彩蛋：只对 AIIsland 2.0.0.0+ 用户公示
+        body.Children.Add(new TextBlock
+        {
+            Text = "彩蛋：虚拟形象 PockAi 正在设计中，敬请期待。",
+            FontSize = 11,
+            Opacity = 0.55,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = AiIslandBridge.Current.Level == AiIslandLevel.Deep
+        });
+
         var (detectIslandField, getDetectIsland) = _ctx.Sheets.CheckField(
             "启动时检测 AIIsland（只读版本号，不修改它任何设置）", config.DetectAiIslandOnStartup);
         body.Children.Add(detectIslandField);

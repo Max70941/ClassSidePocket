@@ -109,7 +109,8 @@ public partial class PanelCard : UserControl, ICard
     }
 
     /// <summary>
-    /// AIIsland 2.0.0.0+ 时预置「助手」「设置」两个入口（0.10.10.0），放在重启项前面。
+    /// AIIsland 2.0.0.0+ 时预置「助手」「设置」两个入口（0.10.10.0），放在控制面板最前列——
+    /// 「打开窗口」是装岛用户的高频动作，排最前；设置紧随其后。
     /// </summary>
     private static void InsertAiIslandDefaults(List<PanelActionItem> actions)
     {
@@ -118,19 +119,17 @@ public partial class PanelCard : UserControl, ICard
             return;
         }
 
-        var anchor = actions.FindIndex(x => x.Target == RestartTarget);
-        var insertAt = anchor >= 0 ? anchor : actions.Count;
-        actions.Insert(insertAt, new PanelActionItem
-        {
-            Title = "AIIsland 助手",
-            Target = AiIslandAssistantTarget,
-            Glyph = "岛"
-        });
-        actions.Insert(insertAt + 1, new PanelActionItem
+        actions.Insert(0, new PanelActionItem
         {
             Title = "AIIsland 设置",
             Target = AiIslandSettingsTarget,
             Glyph = "AI"
+        });
+        actions.Insert(0, new PanelActionItem
+        {
+            Title = "AIIsland 助手",
+            Target = AiIslandAssistantTarget,
+            Glyph = "岛"
         });
     }
 
@@ -151,39 +150,28 @@ public partial class PanelCard : UserControl, ICard
     }
 
     /// <summary>
-    /// AIIsland 2.0.0.0+ 时给已有面板补上两个入口（老用户升级上来时默认列表不会重建）。
+    /// AIIsland 2.0.0.0+ 时给已有面板补上两个入口并固定在最前列（老用户升级上来时默认列表不会重建）；
+    /// 未安装 / 版本过低时移除这两个入口——「打开窗口」只对 2.0.0.0+ 开放。
     /// </summary>
     private void EnsureAiIslandEntries()
     {
-        if (AiIslandBridge.Current.Level != AiIslandLevel.Deep)
-        {
-            return;
-        }
-
         var actions = _ctx.Plugin.Settings.PanelActions;
         var changed = false;
 
-        if (actions.All(x => x.Target != AiIslandAssistantTarget))
+        if (AiIslandBridge.Current.Level != AiIslandLevel.Deep)
         {
-            InsertBeforeRestart(actions, new PanelActionItem
+            changed = actions.RemoveAll(x =>
+                x.Target == AiIslandAssistantTarget || x.Target == AiIslandSettingsTarget) > 0;
+            if (changed)
             {
-                Title = "AIIsland 助手",
-                Target = AiIslandAssistantTarget,
-                Glyph = "岛"
-            });
-            changed = true;
+                _ctx.Plugin.SaveSettings();
+            }
+
+            return;
         }
 
-        if (actions.All(x => x.Target != AiIslandSettingsTarget))
-        {
-            InsertBeforeRestart(actions, new PanelActionItem
-            {
-                Title = "AIIsland 设置",
-                Target = AiIslandSettingsTarget,
-                Glyph = "AI"
-            });
-            changed = true;
-        }
+        changed |= MoveOrInsert(actions, AiIslandAssistantTarget, "AIIsland 助手", "岛", 0);
+        changed |= MoveOrInsert(actions, AiIslandSettingsTarget, "AIIsland 设置", "AI", 1);
 
         if (changed)
         {
@@ -191,17 +179,33 @@ public partial class PanelCard : UserControl, ICard
         }
     }
 
-    private static void InsertBeforeRestart(List<PanelActionItem> actions, PanelActionItem item)
+    /// <summary>
+    /// 把指定入口放到 index 位置：不存在就插入，存在但位置不对就挪过去。
+    /// </summary>
+    private static bool MoveOrInsert(
+        List<PanelActionItem> actions, string target, string title, string glyph, int index)
     {
-        var anchor = actions.FindIndex(x => x.Target == RestartTarget);
-        if (anchor >= 0)
+        var current = actions.FindIndex(x => x.Target == target);
+        if (current < 0)
         {
-            actions.Insert(anchor, item);
+            actions.Insert(Math.Min(index, actions.Count), new PanelActionItem
+            {
+                Title = title,
+                Target = target,
+                Glyph = glyph
+            });
+            return true;
         }
-        else
+
+        if (current == index)
         {
-            actions.Add(item);
+            return false;
         }
+
+        var item = actions[current];
+        actions.RemoveAt(current);
+        actions.Insert(Math.Min(index, actions.Count), item);
+        return true;
     }
 
     private void BuildPanelActions()

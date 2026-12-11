@@ -172,6 +172,7 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
             ? $"{status.Summary}（服务未注册，重启 ClassIsland 后再试）"
             : status.Summary;
         AiIslandLinksPanel.IsVisible = status.Level == AiIslandLevel.Deep;
+        PockAiTeaserText.IsVisible = status.Level == AiIslandLevel.Deep; // 彩蛋：仅 2.0.0.0+ 可见
 
         // 未安装 / 版本过低时「直连 AIIsland 公开 API」不可选（需求：选项旁给出原因）
         AiBackendIslandItem.IsEnabled = status.Usable;

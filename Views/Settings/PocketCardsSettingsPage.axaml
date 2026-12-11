@@ -280,6 +280,10 @@
                                                VerticalAlignment="Center" />
                                 </StackPanel>
 
+                                <!-- 彩蛋：只对 AIIsland 2.0.0.0+ 用户公示 -->
+                                <TextBlock Name="PockAiTeaserText" Classes="tip" Margin="190,2,0,0"
+                                           Text="彩蛋：虚拟形象 PockAi 正在设计中，敬请期待。" IsVisible="False" />
+
                                 <TextBlock Classes="tip"
                                            Text="三种方式互不干扰：直连 API 由 AIIsland 管理 Key 与模型，按单轮问答调用（不携带本卡历史）；下面填写的接口地址和 Key 只在「自定义 API」下生效。" />
                                 <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
