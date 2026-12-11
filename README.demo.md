@@ -123,7 +123,7 @@
 <!--
 给开发者 / 维护者（以上内容面向用户，下面是旧的工程信息，正式版可保留在 CONTRIBUTING.md 或 wiki）
 
-- 版本：0.10.9.1，插件 ID ClassSidePocket，适配 ClassIsland 2.1.0+（PluginSdk 2.1.0）
+- 版本：0.10.10.0，插件 ID ClassSidePocket，适配 ClassIsland 2.1.0+（PluginSdk 2.1.0）
 - 构建：dotnet build -c Release（0 警告 0 错误）；bash package.sh 产出 .cipx
 - 回归：verification/pockettest（52/52 通过）；变更历史见 CHANGELOG.md
 - 详细工程结构与版本史见原 README.md

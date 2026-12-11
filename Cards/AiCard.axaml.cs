@@ -50,6 +50,20 @@ public partial class AiCard : UserControl, ICard
 
     public void OnActivated()
     {
+        // 0.10.10.0：AI 面板打开时做一次只读检测（同一会话只自动检测一次，
+        // 之后靠各处的「重新读取」按钮；启动时检测可在设置里关掉）。
+        if (AiIslandBridge.Current.Level == AiIslandLevel.Unknown)
+        {
+            try
+            {
+                AiIslandBridge.Refresh();
+            }
+            catch
+            {
+                // 检测失败不影响聊天
+            }
+        }
+
         UpdateAiStatus();
         UpdateAiLockState();
         ShowWelcomeMessage();
@@ -83,10 +97,18 @@ public partial class AiCard : UserControl, ICard
         var config = _ctx.Plugin.Settings.Ai;
         var usage = AiGuard.DescribeUsage(_ctx.Plugin.Settings);
 
-        if (config.FollowAiIsland)
+        switch (config.EffectiveBackend)
         {
-            AiStatusText.Text = $"跟随 AIIsland · {usage}";
-            return;
+            case AiBackend.FollowConfig:
+                AiStatusText.Text = $"跟随 AIIsland · {usage}";
+                return;
+
+            case AiBackend.AiIslandApi:
+                var island = AiIslandBridge.Current;
+                AiStatusText.Text = island.Usable
+                    ? $"AIIsland API · v{island.VersionText} · {usage}"
+                    : $"AIIsland 不可用 · {usage}";
+                return;
         }
 
         AiStatusText.Text = string.IsNullOrWhiteSpace(config.ApiKey)
@@ -202,10 +224,103 @@ public partial class AiCard : UserControl, ICard
         var config = _ctx.Plugin.Settings.Ai;
         var body = new StackPanel { Spacing = 6 };
 
-        var (followField, getFollow) = _ctx.Sheets.CheckField("跟随 AIIsland 插件（实时读取它的接口和 Key）", config.FollowAiIsland);
         body.Children.Add(_ctx.Sheets.Section("数据来源"));
-        body.Children.Add(followField);
-        body.Children.Add(_ctx.Sheets.Hint("开启后，本地填写的内容只作备用；AIIsland 换了 Key 这里会自动跟上。"));
+
+        // 0.10.10.0：三轨数据源（自定义 API / 跟随 AIIsland 配置 / 直连 AIIsland 公开 API）
+        var backendCombo = new ComboBox
+        {
+            FontSize = 12,
+            MinHeight = 30,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            SelectedIndex = Math.Clamp((int)config.EffectiveBackend, 0, 2)
+        };
+        backendCombo.Items.Add(new ComboBoxItem { Content = "自定义 API（用下面填写的接口和 Key）" });
+        backendCombo.Items.Add(new ComboBoxItem { Content = "跟随 AIIsland 配置（实时读 aisettings.json）" });
+        // 未安装 / 版本过低时不可选（0.10.10.0）
+        var islandBackendItem = new ComboBoxItem
+        {
+            Content = "直连 AIIsland 公开 API（需 1.9.0.0+）",
+            IsEnabled = AiIslandBridge.Current.Usable
+        };
+        backendCombo.Items.Add(islandBackendItem);
+        body.Children.Add(backendCombo);
+
+        var islandStatusText = new TextBlock
+        {
+            Text = $"AIIsland：{AiIslandBridge.Current.Summary}",
+            FontSize = 11,
+            Opacity = 0.75,
+            TextWrapping = TextWrapping.Wrap,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+
+        // 2.0.0.0+ 的快捷入口：设置页真实可用；独立窗口等 AIIsland 开放外部唤起接口
+        var islandLinks = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            IsVisible = AiIslandBridge.Current.Level == AiIslandLevel.Deep
+        };
+
+        var refreshIslandButton = new Button
+        {
+            Content = "重新读取",
+            FontSize = 11,
+            Padding = new Avalonia.Thickness(8, 2)
+        };
+        refreshIslandButton.Click += (_, _) =>
+        {
+            var snapshot = AiIslandBridge.Refresh();
+            islandStatusText.Text = $"AIIsland：{snapshot.Summary}";
+            islandBackendItem.IsEnabled = snapshot.Usable;
+            islandBackendItem.Content = snapshot.Usable
+                ? "直连 AIIsland 公开 API（Key 由 AIIsland 管理）"
+                : $"直连 AIIsland 公开 API（不可用：{snapshot.Summary}）";
+            islandLinks.IsVisible = snapshot.Level == AiIslandLevel.Deep;
+            _ctx.SetStatus(snapshot.Usable ? "已重新读取 AIIsland 信息" : snapshot.Summary);
+        };
+
+        var islandRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        islandRow.Children.Add(islandStatusText);
+        islandRow.Children.Add(refreshIslandButton);
+        body.Children.Add(islandRow);
+
+        // 2.0.0.0+ 的快捷入口按钮
+        var openIslandSettingsButton = new Button
+        {
+            Content = "AIIsland 设置",
+            FontSize = 11,
+            Padding = new Avalonia.Thickness(8, 2)
+        };
+        openIslandSettingsButton.Click += (_, _) =>
+        {
+            if (!AiIslandBridge.OpenSettingsPage())
+            {
+                _ctx.SetStatus("打不开 AIIsland 设置页");
+            }
+        };
+        var openIslandWindowButton = new Button
+        {
+            Content = "独立窗口 / 岛上组件",
+            FontSize = 11,
+            Padding = new Avalonia.Thickness(8, 2)
+        };
+        openIslandWindowButton.Click += (_, _) =>
+        {
+            // 反射 IslandAssistantWindow.Open()，失败时模拟 AIIsland 的「打开助手」全局快捷键
+            _ctx.SetStatus(AiIslandBridge.TryOpenAssistantWindow()
+                ? "已打开 AIIsland 助手"
+                : "打不开 AIIsland 助手：未安装 / 未启用 / 版本过低");
+        };
+        islandLinks.Children.Add(openIslandSettingsButton);
+        islandLinks.Children.Add(openIslandWindowButton);
+        body.Children.Add(islandLinks);
+
+        var (detectIslandField, getDetectIsland) = _ctx.Sheets.CheckField(
+            "启动时检测 AIIsland（只读版本号，不修改它任何设置）", config.DetectAiIslandOnStartup);
+        body.Children.Add(detectIslandField);
+        body.Children.Add(_ctx.Sheets.Hint(
+            "直连 API 由 AIIsland 管理 Key 与模型，按单轮问答调用（不带本卡历史）；下面填写的接口 / Key 只在「自定义 API」下生效，三种方式互不干扰。"));
 
         body.Children.Add(_ctx.Sheets.Section("连接"));
         var (endpointField, getEndpoint) = _ctx.Sheets.TextField("接口地址", config.Endpoint, "…/chat/completions");
@@ -293,7 +408,11 @@ public partial class AiCard : UserControl, ICard
 
         _ctx.Sheets.Open("AI 设置", body, () =>
         {
-            config.FollowAiIsland = getFollow();
+            var backend = (AiBackend)Math.Clamp(backendCombo.SelectedIndex, 0, 2);
+            config.Backend = backend;
+            // 旧字段继续同步，回滚旧版本时「跟随 AIIsland」不会丢
+            config.FollowAiIsland = backend == AiBackend.FollowConfig;
+            config.DetectAiIslandOnStartup = getDetectIsland();
             config.Endpoint = getEndpoint();
             config.ApiKey = getKey();
             config.Model = string.IsNullOrWhiteSpace(getModel()) ? "deepseek-chat" : getModel();
@@ -363,7 +482,12 @@ public partial class AiCard : UserControl, ICard
             _ctx.Plugin.SaveSettings();
             UpdateAiStatus();
             UpdateAiLockState();
-            _ctx.SetStatus(config.FollowAiIsland ? "已保存，正在跟随 AIIsland" : "AI 设置已保存");
+            _ctx.SetStatus(config.EffectiveBackend switch
+            {
+                AiBackend.FollowConfig => "已保存，正在跟随 AIIsland 配置",
+                AiBackend.AiIslandApi => "已保存，AI 走 AIIsland 公开 API",
+                _ => "AI 设置已保存"
+            });
             _ctx.Sheets.Close();
         }, "保存",
             AiGuard.HasAdminPassword(_ctx.Plugin.Settings) ? "清除 AI 管理密码" : null,
@@ -431,13 +555,28 @@ public partial class AiCard : UserControl, ICard
             return;
         }
 
-        var effective = AiService.Resolve(config);
-
-        if (string.IsNullOrWhiteSpace(effective.ApiKey))
+        // 0.10.10.0：三轨数据源各自的前置校验
+        if (config.EffectiveBackend == AiBackend.AiIslandApi)
         {
-            _ctx.SetStatus(config.FollowAiIsland ? "没读到 AIIsland 的 Key" : "请先填写 API Key");
-            OpenAiSettings();
-            return;
+            var island = AiIslandBridge.Current;
+            if (!island.Usable)
+            {
+                _ctx.SetStatus($"AIIsland 不可用：{island.Summary}");
+                OpenAiSettings();
+                return;
+            }
+        }
+        else
+        {
+            var resolved = AiService.Resolve(config);
+            if (string.IsNullOrWhiteSpace(resolved.ApiKey))
+            {
+                _ctx.SetStatus(config.EffectiveBackend == AiBackend.FollowConfig
+                    ? "没读到 AIIsland 的 Key"
+                    : "请先填写 API Key");
+                OpenAiSettings();
+                return;
+            }
         }
 
         // 先把这条消息和上下文粗估一下，超额度就不发出去
@@ -474,7 +613,7 @@ public partial class AiCard : UserControl, ICard
             AiGuard.Record(_ctx.Plugin.Settings, reply.Tokens);
             _ctx.Plugin.SaveSettings();
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_aiCts?.IsCancellationRequested == true)
         {
             AppendMessage("AI", "（已停止）", true);
 
@@ -488,7 +627,9 @@ public partial class AiCard : UserControl, ICard
         }
         catch (Exception ex)
         {
-            AppendMessage("AI", $"出错了：{ex.Message}", true);
+            // 0.10.10.0：气泡文案保持友好，同时带上异常类型 / 网络层信息，
+            // 方便用户把「为什么失败」原样反馈出来（接口地址与 Key 不落进气泡）。
+            AppendMessage("AI", DescribeAiError(ex), true);
         }
         finally
         {
@@ -504,6 +645,23 @@ public partial class AiCard : UserControl, ICard
             }
         }
     }
+
+    /// <summary>
+    /// 把请求异常翻译成可读的一句话。0.10.10.0 新增：以前只显示 <c>ex.Message</c>，
+    /// 网络层 / 解析层的失败很难定位；现在区分常见类型，保留内部细节但不泄露 Key。
+    /// </summary>
+    private static string DescribeAiError(Exception ex) => ex switch
+    {
+        // AiService / AiIslandBridge 主动抛出的业务错误：已经带上了 HTTP 状态码或失败原因
+        InvalidOperationException => $"出错了：{ex.Message}",
+        // HTTP 超时（未主动取消时由 HttpClient.Timeout 触发）
+        TaskCanceledException => "出错：请求超时（60 秒）。检查网络，或在「接口地址」确认服务可达。",
+        System.Net.Http.HttpRequestException http =>
+            $"出错：网络请求失败（{http.HttpRequestError}）— {http.Message}",
+        System.Text.Json.JsonException =>
+            "出错：接口返回的内容不是有效 JSON。确认接口地址指向 OpenAI 兼容的 /chat/completions。",
+        _ => $"出错（{ex.GetType().Name}）：{ex.Message}"
+    };
 
     private void AppendMessage(string who, string text, bool isAi)
     {

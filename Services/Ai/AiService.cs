@@ -28,13 +28,35 @@ public static class AiService
     };
 
     /// <summary>
-    /// 发起一次对话请求。
+    /// 发起一次对话请求。按 <see cref="AiConfig.EffectiveBackend"/> 分流：
+    /// 直连 AIIsland 公开 API / 跟随 AIIsland 配置走 HTTP / 自定义 API 走 HTTP。
     /// </summary>
     public static async Task<AiReply> ChatAsync(
         AiConfig config,
         IReadOnlyList<(string Role, string Content)> messages,
         CancellationToken cancellationToken = default)
     {
+        // 轨道 3：直连 AIIsland 公开 API（0.10.10.0）。不经过本地 HTTP 与 Key，
+        // 由 AIIsland 自己管理模型、Key 与搜索能力。
+        if (config.EffectiveBackend == AiBackend.AiIslandApi)
+        {
+            var system = messages.FirstOrDefault(m => m.Role == "system").Content;
+            if (string.IsNullOrWhiteSpace(system))
+            {
+                system = config.SystemPrompt;
+            }
+
+            var user = messages.LastOrDefault(m => m.Role == "user").Content;
+            if (string.IsNullOrWhiteSpace(user))
+            {
+                throw new InvalidOperationException("没有可发送的提问内容。");
+            }
+
+            var answer = await AiIslandBridge.ChatAsync(system, user, cancellationToken);
+            var estimated = EstimateTokens(system) + EstimateTokens(user) + EstimateTokens(answer);
+            return new AiReply(answer, estimated);
+        }
+
         var effective = Resolve(config);
 
         if (string.IsNullOrWhiteSpace(effective.Endpoint))
@@ -45,7 +67,7 @@ public static class AiService
         if (string.IsNullOrWhiteSpace(effective.ApiKey))
         {
             throw new InvalidOperationException(
-                config.FollowAiIsland ? "跟随 AIIsland 失败：没读到它的 API Key。" : "还没有填写 API Key。");
+                config.EffectiveBackend == AiBackend.FollowConfig ? "跟随 AIIsland 失败：没读到它的 API Key。" : "还没有填写 API Key。");
         }
 
         // 防误配：http 会把 Bearer Key 明文发出去。只放行 https 与本机回环（调试用途）。
@@ -103,11 +125,11 @@ public static class AiService
     }
 
     /// <summary>
-    /// 把配置解析成真正要用的连接信息：跟随 AIIsland 时优先取它的配置。
+    /// 把配置解析成真正要用的连接信息：跟随 AIIsland 配置时优先取它的配置。
     /// </summary>
     public static AiConfig Resolve(AiConfig config)
     {
-        if (!config.FollowAiIsland)
+        if (config.EffectiveBackend != AiBackend.FollowConfig)
         {
             return config;
         }
@@ -124,7 +146,8 @@ public static class AiService
             ApiKey = string.IsNullOrWhiteSpace(imported.ApiKey) ? config.ApiKey : imported.ApiKey,
             Model = string.IsNullOrWhiteSpace(imported.Model) ? config.Model : imported.Model,
             SystemPrompt = config.SystemPrompt,
-            FollowAiIsland = true
+            FollowAiIsland = true,
+            Backend = AiBackend.FollowConfig
         };
     }
 

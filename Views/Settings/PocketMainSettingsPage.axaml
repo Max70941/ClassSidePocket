@@ -242,7 +242,7 @@
                     <TextBlock Classes="tip"
                                Text="关掉的卡片在右上角的切换器里仍然可见，但会被锁住、点不进去，点了会提示到这里开启。" />
                     <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
-                        <TextBlock Text="时间" Classes="label" />
+                        <TextBlock Text="主页" Classes="label" />
                         <CheckBox Grid.Column="1" Name="FeatureClockCheck"
                                   Content="显示 时:分:秒、年月日、星期和天气" />
                     </Grid>

@@ -13,7 +13,12 @@ description: 可拖动、可缩放的桌面卡片面板（原浮动侧边栏）�
 entranceAssembly: "ClassSidePocket.dll"
 url: https://github.com/Max70941/ClassSidePocket
 author: Max70941
-version: 0.10.9.1
+version: 0.10.10.0
 apiVersion: 2.1.0.0
 supportedOSPlatforms:
   - Windows
+# 软依赖：AIIsland 未安装 / 未启用时 CSP 照常加载，只是「直连 AIIsland 公开 API」
+# 这个数据源不可选（0.10.10.0）。isRequired: false 是 ClassIsland 的可选依赖语义。
+dependencies:
+  - id: ClassIsland.AISmartClass
+    isRequired: false

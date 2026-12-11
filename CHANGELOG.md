@@ -4,6 +4,28 @@
 
 > 0.9.x（ClassIsland.Sidebar）为**内部测试版本，未对外发布**；0.10-dev 起更名 ClassSidePocket 并整体重构。
 
+## 0.10.10.0（2026-12-11）
+
+### 新增
+
+- **AIIsland 三轨接入**：AI 问答的数据来源改为三选一，三者互不干扰——
+  1. **自定义 API**：原有方式，接口地址 / Key / 模型全部自己填；
+  2. **跟随 AIIsland 配置**：实时读 `aisettings.json`（原有能力保留）；
+  3. **直连 AIIsland 公开 API**（新）：通过 `IAIIslandApi.ChatAsync` 走 AIIsland 自己的 AI 通道，Key、模型与联网搜索由 AIIsland 管理。CSP 侧零编译依赖、全反射调用，AIIsland 未安装 / 未启用 / 版本变化都不会影响 CSP 启动。
+- **AIIsland 只读检测**：启动时（可关）读取安装状态与版本号，不修改对方任何配置。设置页与 AI 卡片两个入口都显示「未安装 / 版本过低（需 1.9.0.0+）/ 已安装 · 版本」，各带「重新读取」按钮；`isRequired: false` 的软依赖让 AIIsland 缺席时 CSP 照常加载。
+- **版本分流**：`1.9.0.0 ≤ v < 2.0.0.0` 走基础问答；`v ≥ 2.0.0.0` 标记「深层接口已预留」——思考过程（`Reasoning`）与 Agent 交互选项留到 AI 卡重做时接，本版只调用基础问答。
+- **2.0.0.0+ 快捷入口**：检测到 AIIsland 2.0 及以上时，**控制面板卡片自动补上「AIIsland 助手」「AIIsland 设置」两个入口**（老用户的面板也会补），插件设置页与 AI 卡片里也各有一组同样的按钮。「AIIsland 助手」按 AIIsland 2.0 源码的调用方式实现双通道：优先反射 `IslandAssistantWindow.Open()`（它自己的快捷键处理器也走这个 public static 入口，单例 / 激活 / 聚焦由它处理）；反射失败时读取 AIIsland 的 `assistant-shortcuts.json`（没有就用默认 Ctrl+Alt+A）**模拟一次「打开助手」全局快捷键**。设置按钮走 ClassIsland URI 导航，直接到 `aisettings` 设置页。
+- **时间卡片更名「主页」**：只改显示名称，卡片 ID、结构、行为全部不变。
+
+### 修复
+
+- **PocketBus 订阅未退订**：主窗口的三条总线订阅句柄此前被直接丢弃，关窗后旧窗口仍被总线反向持有。现在保存句柄并在 `OnClosed` 统一退订。
+- **AI 失败信息更可诊断**：气泡不再只有一句 `ex.Message`——区分网络请求失败、60 秒超时、JSON 解析失败，并附异常类型；同时修正「请求超时被误报为『已停止』」的分支判断，只有用户主动点停止才走取消逻辑。
+
+### 兼容
+
+- 新增 `AiConfig.Backend` 字段；旧配置里勾了「跟随 AIIsland」的自动按「跟随 AIIsland 配置」处理，`FollowAiIsland` 字段继续同步维护，回滚旧版本不丢设置。
+
 ## 0.10.9.1（2026-12-11）
 
 ### 修复

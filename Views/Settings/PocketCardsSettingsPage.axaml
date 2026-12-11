@@ -251,11 +251,37 @@
 
                             <StackPanel Name="AiFieldsPanel" Spacing="2">
                                 <Grid ColumnDefinitions="190,*">
-                                    <TextBlock Text="跟随 AIIsland" Classes="label" />
-                                    <CheckBox Grid.Column="1" Name="FollowAiIslandCheck"
-                                              Content="实时读取 AIIsland 插件的接口地址和 Key" />
+                                    <TextBlock Text="数据来源" Classes="label" />
+                                    <ComboBox Grid.Column="1" Name="AiBackendCombo" FontSize="12" MinHeight="30"
+                                              HorizontalAlignment="Stretch">
+                                        <ComboBoxItem Content="自定义 API（用下面填写的接口地址和 Key）" />
+                                        <ComboBoxItem Content="跟随 AIIsland 配置（实时读 aisettings.json）" />
+                                        <ComboBoxItem Name="AiBackendIslandItem"
+                                                      Content="直连 AIIsland 公开 API（需 1.9.0.0+，Key 由 AIIsland 管理）" />
+                                    </ComboBox>
                                 </Grid>
 
+                                <Grid ColumnDefinitions="190,*" Margin="0,6,0,0">
+                                    <TextBlock Text="AIIsland 状态" Classes="label" />
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                        <TextBlock Name="AiIslandStatusText" Classes="tip" Text="尚未检测"
+                                                   VerticalAlignment="Center" TextWrapping="Wrap" />
+                                        <Button Classes="mini" Content="重新读取" Click="RefreshAiIsland_OnClick" />
+                                        <CheckBox Name="AiIslandDetectCheck" Content="启动时检测（只读版本号）"
+                                                  VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Name="AiIslandLinksPanel" Orientation="Horizontal" Spacing="8"
+                                            Margin="190,6,0,0" IsVisible="False">
+                                    <Button Classes="mini" Content="AIIsland 设置" Click="OpenAiIslandSettings_OnClick" />
+                                    <Button Classes="mini" Content="独立窗口 / 岛上组件" Click="OpenAiIslandWindow_OnClick" />
+                                    <TextBlock Classes="tip" Text="（检测到 AIIsland 2.0.0.0+ 时显示）"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+
+                                <TextBlock Classes="tip"
+                                           Text="三种方式互不干扰：直连 API 由 AIIsland 管理 Key 与模型，按单轮问答调用（不携带本卡历史）；下面填写的接口地址和 Key 只在「自定义 API」下生效。" />
                                 <Grid ColumnDefinitions="190,*" Margin="0,8,0,0">
                                     <TextBlock Text="接口地址" Classes="label" />
                                     <TextBox Grid.Column="1" Name="AiEndpointBox" FontSize="12" MinHeight="30"

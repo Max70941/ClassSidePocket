@@ -43,6 +43,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     private readonly CardRegistry _registry;
     private readonly Dictionary<string, ICard> _cardMap = new();
 
+    /// <summary>
+    /// 总线订阅句柄（0.10.10.0）：窗口销毁时统一退订，避免旧窗口被总线反向持有。
+    /// 总线注释本来就要求「组件销毁必须退订」，之前句柄被丢弃了。
+    /// </summary>
+    private readonly List<IDisposable> _busSubscriptions = new();
+
     private readonly DisplayPolicyService _displayPolicy;
 
     /// <summary>显示策略服务（插件入口的托盘显示 / 隐藏通过它同步「用户手动隐藏」标志）。</summary>
@@ -108,22 +114,22 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         }
 
         // ---- 订阅总线 ----
-        _bus.Subscribe<FeatureTogglesChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
+        _busSubscriptions.Add(_bus.Subscribe<FeatureTogglesChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
         {
             _presentationMode?.RefreshLocks();
             ApplySizeForCurrentMode();
-        }));
-        _bus.Subscribe<NoticesChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
+        })));
+        _busSubscriptions.Add(_bus.Subscribe<NoticesChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
         {
             UpdateAnimationTimerState();
             RefreshTickerText();
-        }));
+        })));
         // 几何变化广播给设置页（同步 X / Y / 宽 / 高输入框）
-        _bus.Subscribe<WindowBoundsChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
+        _busSubscriptions.Add(_bus.Subscribe<WindowBoundsChangedMessage>(_ => Dispatcher.UIThread.Post(() =>
         {
             _plugin.SaveSettings();
             _plugin.NotifyBoundsChanged();
-        }));
+        })));
 
         ApplyWindowLayer();
 
@@ -310,6 +316,21 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         _warmupTimer.Stop();
         _displayPolicy.Stop();
         Undock(instant: true); // 收边动画 / 再收计时器一并停掉（0.10.9-dev）
+
+        // 0.10.10.0：先退订总线，再让卡片收尾——窗口销毁后不应再被任何消息回调到
+        foreach (var subscription in _busSubscriptions)
+        {
+            try
+            {
+                subscription.Dispose();
+            }
+            catch
+            {
+                // 重复退订 / 总线已回收：忽略
+            }
+        }
+
+        _busSubscriptions.Clear();
 
         _presentationMode?.Detach();
         foreach (var card in _registry.Cards)

@@ -5,6 +5,7 @@ using ClassSidePocket.Models;
 using ClassSidePocket.Cards.Timetable;
 using ClassSidePocket.Oobe;
 using ClassSidePocket.PresentationModes;
+using ClassSidePocket.Services.Ai;
 using ClassSidePocket.Shell.Bridge;
 using ClassSidePocket.Shell.Drag;
 using ClassSidePocket.Shell.Geometry;
@@ -260,6 +261,31 @@ T("下方只有置顶带窗口 = 没被顶起",
   {
       new ZOrderWindowInfo(false, false, true, false)
   }));
+
+// ============ AIIsland 版本分级（0.10.10.0，三轨接入的判定核心）============
+G("AiIsland 版本分级");
+T("2.0.0.60000 = 深层（2.0+）", AiIslandBridge.ClassifyVersion("2.0.0.60000") == AiIslandLevel.Deep);
+T("2.0.0.0 = 深层", AiIslandBridge.ClassifyVersion("2.0.0.0") == AiIslandLevel.Deep);
+T("2.5.1.0 = 深层", AiIslandBridge.ClassifyVersion("2.5.1.0") == AiIslandLevel.Deep);
+T("1.9.0.0 = 基础（开放 API 的起点）", AiIslandBridge.ClassifyVersion("1.9.0.0") == AiIslandLevel.Basic);
+T("1.9.0.60000 = 基础", AiIslandBridge.ClassifyVersion("1.9.0.60000") == AiIslandLevel.Basic);
+T("1.8.9.9 = 版本过低", AiIslandBridge.ClassifyVersion("1.8.9.9") == AiIslandLevel.TooOld);
+T("1.0.0.0 = 版本过低", AiIslandBridge.ClassifyVersion("1.0.0.0") == AiIslandLevel.TooOld);
+T("空字符串 = 未知（不误判可用）", AiIslandBridge.ClassifyVersion("") == AiIslandLevel.Unknown);
+T("null = 未知", AiIslandBridge.ClassifyVersion(null) == AiIslandLevel.Unknown);
+T("乱写的版本 = 未知", AiIslandBridge.ClassifyVersion("abc") == AiIslandLevel.Unknown);
+
+T("解析 v2.0.0.60000（带 v 前缀）",
+  AiIslandBridge.TryParseVersion("v2.0.0.60000", out var v1) && v1 == new Version(2, 0, 0, 60000));
+T("解析 1.9.0.0-dev（去后缀）",
+  AiIslandBridge.TryParseVersion("1.9.0.0-dev", out var v2) && v2 == new Version(1, 9, 0, 0));
+T("解析失败返回 false", !AiIslandBridge.TryParseVersion("not-a-version", out _));
+
+T("未检测过的状态不可用", !AiIslandStatus.Unknown.Usable);
+T("2.0 状态可用且文案含版本",
+  new AiIslandStatus(AiIslandLevel.Deep, "2.0.0.60000", true, true, true).Usable);
+T("版本过低状态不可用",
+  !new AiIslandStatus(AiIslandLevel.TooOld, "1.8.0.0", true, true, false).Usable);
 
 // ============ 结果 ============
 Console.WriteLine();

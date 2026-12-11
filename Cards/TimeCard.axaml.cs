@@ -36,7 +36,7 @@ public partial class TimeCard : UserControl, ICard
 
     public string Id => "time";
     public int LegacyIndex => 0;
-    public string Title => "时间";
+    public string Title => "主页";
     public string Subtitle => "";
     bool ICard.IsEnabled => _ctx.Plugin.Settings.Features.Clock;
     bool ICard.PreferCompact => true;

@@ -99,6 +99,20 @@ public class PocketPlugin : PluginBase
     {
         ApplyTraySettings();
 
+        // 0.10.10.0：AIIsland 只读探测（读安装状态与版本号，不改它任何配置）。
+        // 插件加载已完成，这里拿到的 LoadedPlugins 是完整的；用户关掉「启动时检测」就跳过。
+        if (Settings.Ai.DetectAiIslandOnStartup)
+        {
+            try
+            {
+                Services.Ai.AiIslandBridge.Refresh();
+            }
+            catch
+            {
+                // 探测失败只影响 AIIsland 轨道的可用性提示，不能影响插件启动
+            }
+        }
+
         // 托盘「退出」后的本会话不再自动弹窗（重启 CI 后恢复）
         if (TerminateRequested)
         {

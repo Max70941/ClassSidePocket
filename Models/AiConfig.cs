@@ -1,4 +1,24 @@
+using System.Text.Json.Serialization;
+
 namespace ClassSidePocket.Models;
+
+/// <summary>
+/// AI 的数据来源（0.10.10.0 起的三轨接入）。
+/// </summary>
+public enum AiBackend
+{
+    /// <summary>自定义 API：直接请求下面填写的接口地址（OpenAI 兼容格式）。</summary>
+    Custom = 0,
+
+    /// <summary>跟随 AIIsland 配置：实时读取 AIIsland 的 aisettings.json，用它的地址 / Key / 模型。</summary>
+    FollowConfig = 1,
+
+    /// <summary>
+    /// 直连 AIIsland 公开 API：通过 IAIIslandApi 走 AIIsland 自己的 AI 通道，
+    /// 由 AIIsland 管理 Key、模型、搜索等能力（需要 AIIsland 1.9.0.0+ 且已启用）。
+    /// </summary>
+    AiIslandApi = 2
+}
 
 /// <summary>
 /// AI 问答的解锁方式。
@@ -37,10 +57,27 @@ public class AiConfig
     public bool RenderMarkdown { get; set; } = true;
 
     /// <summary>
-    /// 是否跟随 AIIsland 插件：开启后每次请求都实时读取 AIIsland 的 aisettings.json，
-    /// 用它的接口地址、Key 和模型，本地填写的值只作备用。
+    /// 是否跟随 AIIsland 插件（旧字段，0.10.10.0 起由 <see cref="Backend"/> 统一表达，
+    /// 该字段继续同步维护，保证回滚旧版本时设置不丢）。
     /// </summary>
     public bool FollowAiIsland { get; set; }
+
+    /// <summary>
+    /// AI 数据来源（0.10.10.0 新增）：自定义 API / 跟随 AIIsland 配置 / 直连 AIIsland 公开 API。
+    /// </summary>
+    public AiBackend Backend { get; set; } = AiBackend.Custom;
+
+    /// <summary>
+    /// 启动时检测 AIIsland（只读版本号与安装状态，不做任何其它操作）。默认开启。
+    /// </summary>
+    public bool DetectAiIslandOnStartup { get; set; } = true;
+
+    /// <summary>
+    /// 生效的数据来源：兼容老配置——旧版勾了「跟随 AIIsland」但新字段还是默认值时，按跟随配置处理。
+    /// </summary>
+    [JsonIgnore]
+    public AiBackend EffectiveBackend =>
+        Backend == AiBackend.Custom && FollowAiIsland ? AiBackend.FollowConfig : Backend;
 
     /// <summary>单日 token 上限，0 表示不限制。</summary>
     public int DailyTokenLimit { get; set; } = 20000;

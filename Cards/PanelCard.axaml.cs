@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using ClassSidePocket.Models;
+using ClassSidePocket.Services.Ai;
 using ClassSidePocket.Shell.Bridge;
 
 namespace ClassSidePocket.Cards;
@@ -22,6 +23,12 @@ public partial class PanelCard : UserControl, ICard
 
     private const string ToggleMainTarget = "builtin:toggle-main";
     private const string RestartTarget = "builtin:restart";
+
+    /// <summary>AIIsland 2.0+ 的助手窗口（岛上助手 / 独立窗口，0.10.10.0）。</summary>
+    private const string AiIslandAssistantTarget = "builtin:aiisland.assistant";
+
+    /// <summary>AIIsland 2.0+ 的设置页（0.10.10.0）。</summary>
+    private const string AiIslandSettingsTarget = "classisland://app/settings/aisettings.aisettingspage";
 
     /// <summary>跳到本插件在 ClassIsland 设置里的那一页。</summary>
     private const string SettingsPageTarget = "classisland://app/settings/" + PocketPlugin.SettingsPageId;
@@ -42,7 +49,23 @@ public partial class PanelCard : UserControl, ICard
     bool ICard.PreferCompact => false;
     Control ICard.Content => this;
 
-    public void OnActivated() => BuildPanelActions();
+    public void OnActivated()
+    {
+        // 0.10.10.0：首次打开做一次只读检测——AIIsland 2.0+ 的两个入口才能在这一次就补进面板
+        if (AiIslandBridge.Current.Level == AiIslandLevel.Unknown)
+        {
+            try
+            {
+                AiIslandBridge.Refresh();
+            }
+            catch
+            {
+                // 检测失败不影响面板其它入口
+            }
+        }
+
+        BuildPanelActions();
+    }
 
     public void OnDeactivated()
     {
@@ -62,22 +85,54 @@ public partial class PanelCard : UserControl, ICard
     {
     }
 
-    private static List<PanelActionItem> CreateDefaultPanelActions() => new()
+    private static List<PanelActionItem> CreateDefaultPanelActions()
     {
-        new() { Title = "显示 / 隐藏主界面", Target = ToggleMainTarget, Glyph = "▣" },
-        new() { Title = "", Target = SeparatorTarget },
-        new() { Title = "修改课表", Target = "classisland://app/profile/classplans", Glyph = "课" },
-        new() { Title = "调整时间表", Target = "classisland://app/profile/timelayouts", Glyph = "时" },
-        new() { Title = "管理科目", Target = "classisland://app/profile/subjects", Glyph = "科" },
-        new() { Title = "临时调课", Target = "classisland://app/profile/adjustment", Glyph = "调" },
-        new() { Title = "", Target = SeparatorTarget },
-        new() { Title = "应用设置", Target = "classisland://app/settings", Glyph = "设" },
-        new() { Title = "插件管理", Target = "classisland://app/settings/classisland.plugins", Glyph = "插" },
-        new() { Title = "设置 ClassSidePocket", Target = SettingsPageTarget, Glyph = "侧" },
-        new() { Title = "使用帮助", Target = "classisland://app/helps", Glyph = "?" },
-        new() { Title = "", Target = SeparatorTarget },
-        new() { Title = "重启 ClassIsland", Target = RestartTarget, Glyph = "↻" }
-    };
+        var actions = new List<PanelActionItem>
+        {
+            new() { Title = "显示 / 隐藏主界面", Target = ToggleMainTarget, Glyph = "▣" },
+            new() { Title = "", Target = SeparatorTarget },
+            new() { Title = "修改课表", Target = "classisland://app/profile/classplans", Glyph = "课" },
+            new() { Title = "调整时间表", Target = "classisland://app/profile/timelayouts", Glyph = "时" },
+            new() { Title = "管理科目", Target = "classisland://app/profile/subjects", Glyph = "科" },
+            new() { Title = "临时调课", Target = "classisland://app/profile/adjustment", Glyph = "调" },
+            new() { Title = "", Target = SeparatorTarget },
+            new() { Title = "应用设置", Target = "classisland://app/settings", Glyph = "设" },
+            new() { Title = "插件管理", Target = "classisland://app/settings/classisland.plugins", Glyph = "插" },
+            new() { Title = "设置 ClassSidePocket", Target = SettingsPageTarget, Glyph = "侧" },
+            new() { Title = "使用帮助", Target = "classisland://app/helps", Glyph = "?" },
+            new() { Title = "", Target = SeparatorTarget },
+            new() { Title = "重启 ClassIsland", Target = RestartTarget, Glyph = "↻" }
+        };
+
+        InsertAiIslandDefaults(actions);
+        return actions;
+    }
+
+    /// <summary>
+    /// AIIsland 2.0.0.0+ 时预置「助手」「设置」两个入口（0.10.10.0），放在重启项前面。
+    /// </summary>
+    private static void InsertAiIslandDefaults(List<PanelActionItem> actions)
+    {
+        if (AiIslandBridge.Current.Level != AiIslandLevel.Deep)
+        {
+            return;
+        }
+
+        var anchor = actions.FindIndex(x => x.Target == RestartTarget);
+        var insertAt = anchor >= 0 ? anchor : actions.Count;
+        actions.Insert(insertAt, new PanelActionItem
+        {
+            Title = "AIIsland 助手",
+            Target = AiIslandAssistantTarget,
+            Glyph = "岛"
+        });
+        actions.Insert(insertAt + 1, new PanelActionItem
+        {
+            Title = "AIIsland 设置",
+            Target = AiIslandSettingsTarget,
+            Glyph = "AI"
+        });
+    }
 
     /// <summary>
     /// 取当前的入口列表。用户没动过时用内置默认列表。
@@ -91,7 +146,62 @@ public partial class PanelCard : UserControl, ICard
         }
 
         EnsureSettingsEntry();
+        EnsureAiIslandEntries();
         return _ctx.Plugin.Settings.PanelActions;
+    }
+
+    /// <summary>
+    /// AIIsland 2.0.0.0+ 时给已有面板补上两个入口（老用户升级上来时默认列表不会重建）。
+    /// </summary>
+    private void EnsureAiIslandEntries()
+    {
+        if (AiIslandBridge.Current.Level != AiIslandLevel.Deep)
+        {
+            return;
+        }
+
+        var actions = _ctx.Plugin.Settings.PanelActions;
+        var changed = false;
+
+        if (actions.All(x => x.Target != AiIslandAssistantTarget))
+        {
+            InsertBeforeRestart(actions, new PanelActionItem
+            {
+                Title = "AIIsland 助手",
+                Target = AiIslandAssistantTarget,
+                Glyph = "岛"
+            });
+            changed = true;
+        }
+
+        if (actions.All(x => x.Target != AiIslandSettingsTarget))
+        {
+            InsertBeforeRestart(actions, new PanelActionItem
+            {
+                Title = "AIIsland 设置",
+                Target = AiIslandSettingsTarget,
+                Glyph = "AI"
+            });
+            changed = true;
+        }
+
+        if (changed)
+        {
+            _ctx.Plugin.SaveSettings();
+        }
+    }
+
+    private static void InsertBeforeRestart(List<PanelActionItem> actions, PanelActionItem item)
+    {
+        var anchor = actions.FindIndex(x => x.Target == RestartTarget);
+        if (anchor >= 0)
+        {
+            actions.Insert(anchor, item);
+        }
+        else
+        {
+            actions.Add(item);
+        }
     }
 
     private void BuildPanelActions()
@@ -186,6 +296,20 @@ public partial class PanelCard : UserControl, ICard
                 case RestartTarget:
                     HostBridge.Restart();
                     _ctx.SetStatus("正在重启 ClassIsland");
+                    return;
+
+                case AiIslandAssistantTarget:
+                    _ctx.SetStatus(AiIslandBridge.TryOpenAssistantWindow()
+                        ? "已打开 AIIsland 助手"
+                        : "打不开 AIIsland 助手：未安装 / 未启用 / 版本过低");
+                    return;
+
+                case AiIslandSettingsTarget:
+                    if (!AiIslandBridge.OpenSettingsPage())
+                    {
+                        _ctx.SetStatus("打不开 AIIsland 设置页");
+                    }
+
                     return;
 
                 case "":

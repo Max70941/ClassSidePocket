@@ -133,7 +133,9 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
     {
         var ai = settings.Ai;
 
-        FollowAiIslandCheck.IsChecked = ai.FollowAiIsland;
+        AiBackendCombo.SelectedIndex = Math.Clamp((int)ai.EffectiveBackend, 0, 2);
+        AiIslandDetectCheck.IsChecked = ai.DetectAiIslandOnStartup;
+        UpdateAiIslandUi();
         AiEndpointBox.Text = ai.Endpoint;
         AiKeyBox.Text = ai.ApiKey;
         AiModelBox.Text = ai.Model;
@@ -153,6 +155,51 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         AiLockPanel.IsVisible = locked && !unlocked;
         AiFieldsPanel.IsEnabled = !locked || unlocked;
         AiPasswordBox.Text = "";
+    }
+
+    /// <summary>
+    /// 刷新 AIIsland 状态行与 2.0+ 快捷入口（0.10.10.0，只读检测）。
+    /// </summary>
+    private void UpdateAiIslandUi()
+    {
+        var status = AiIslandBridge.Current;
+        if (status.Level == AiIslandLevel.Unknown)
+        {
+            status = AiIslandBridge.Refresh();
+        }
+
+        AiIslandStatusText.Text = status.Usable && !status.ServiceAvailable
+            ? $"{status.Summary}（服务未注册，重启 ClassIsland 后再试）"
+            : status.Summary;
+        AiIslandLinksPanel.IsVisible = status.Level == AiIslandLevel.Deep;
+
+        // 未安装 / 版本过低时「直连 AIIsland 公开 API」不可选（需求：选项旁给出原因）
+        AiBackendIslandItem.IsEnabled = status.Usable;
+        AiBackendIslandItem.Content = status.Usable
+            ? "直连 AIIsland 公开 API（Key 由 AIIsland 管理）"
+            : $"直连 AIIsland 公开 API（不可用：{status.Summary}）";
+    }
+
+    private void RefreshAiIsland_OnClick(object? sender, RoutedEventArgs e)
+    {
+        var status = AiIslandBridge.Refresh();
+        UpdateAiIslandUi();
+        AiSaveStatusText.Text = status.Usable ? "已重新读取 AIIsland 信息" : status.Summary;
+    }
+
+    private void OpenAiIslandSettings_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (!AiIslandBridge.OpenSettingsPage())
+        {
+            AiSaveStatusText.Text = "打不开 AIIsland 设置页";
+        }
+    }
+
+    private void OpenAiIslandWindow_OnClick(object? sender, RoutedEventArgs e)
+    {
+        AiSaveStatusText.Text = AiIslandBridge.TryOpenAssistantWindow()
+            ? "已打开 AIIsland 助手"
+            : "打不开 AIIsland 助手：未安装 / 未启用 / 版本过低";
     }
 
     private void ApplyLive()
@@ -323,7 +370,11 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         // AI 区域被锁住时不写回，避免把加密后的 Key 覆盖成空值
         if (AiFieldsPanel.IsEnabled)
         {
-            ai.FollowAiIsland = FollowAiIslandCheck.IsChecked == true;
+            var backend = (AiBackend)Math.Clamp(AiBackendCombo.SelectedIndex, 0, 2);
+            ai.Backend = backend;
+            // 旧字段同步维护，回滚旧版本时「跟随 AIIsland」不丢
+            ai.FollowAiIsland = backend == AiBackend.FollowConfig;
+            ai.DetectAiIslandOnStartup = AiIslandDetectCheck.IsChecked == true;
             ai.Endpoint = string.IsNullOrWhiteSpace(AiEndpointBox.Text)
                 ? "https://api.deepseek.com/chat/completions"
                 : AiEndpointBox.Text!.Trim();
