@@ -2,7 +2,7 @@
 
 > ClassIsland 的桌面「口袋」——一块可以随手拖动、收起、换卡的小面板。
 
-**版本** 0.11.0.3-dev1（开发版，未发布） · **插件 ID** `ClassSidePocket` · **适配** ClassIsland 2.1.0+（PluginSdk 2.1.0） · **许可** [GPL-3.0](LICENSE) · [更新日志](CHANGELOG.md)
+**版本** [0.11.0.3-dev1](https://github.com/Max70941/ClassSidePocket/releases/tag/v0.11.0.3-dev1)（已发布） · **插件 ID** `ClassSidePocket` · **适配** ClassIsland 2.1.0+（PluginSdk 2.1.0） · **许可** [GPL-3.0](LICENSE) · [更新日志](CHANGELOG.md)
 
 由 0.9.x 时代的 ClassIsland.Sidebar 整体重构而来：配置自动迁移、旧目录保留、首启无缝导入。
 
@@ -204,7 +204,8 @@ dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --sampl
 
 | 版本 | 要点 |
 |---|---|
-| **0.11.0.3-dev1**（开发版，未发布） | **PockAi AskUser（澄清型）**：信息不足时模型输出 `<ask>` 块，PockAi 剥离协议后渲染成选项覆盖层（问题 + 最多 4 项 + 一句「选完后」说明），点选把「原请求 + 提问 + 选择」拼成自包含续接消息继续对话；原始 JSON 不进 UI；流式半截块、坏 JSON、无选项、大小写、思考干扰均已容错；设置可关。Agent 模式仍无 AskUser（增强层无该接口），审批只能去岛上确认 |
+| **0.11.0.3-dev1**（已发布） | **PockAi AskUser（澄清型）**：信息不足时模型输出 `<ask>` 块，PockAi 剥离协议后渲染成选项覆盖层（问题 + 最多 4 项 + 一句「选完后」说明），点选把「原请求 + 提问 + 选择」拼成自包含续接消息继续对话；原始 JSON 不进 UI；流式半截块、坏 JSON、无选项、大小写、思考干扰均已容错；设置可关。Agent 模式仍无 AskUser（增强层无该接口），审批只能去岛上确认 |
+| **桌面卡片重构**（[qbw101](https://github.com/qbw101) · [PR #1](https://github.com/Max70941/ClassSidePocket/pull/1)，已合并） | **窗口与材质**：圆角窗口优先使用 Windows 桌面亚克力——Win11 22H2+ 由系统合成器接管（按版本三级降级：DWM 系统材质 → Avalonia 经典 acrylic → 纯色背景），切卡按钮移到标题栏并加入淡入动画；**卡片布局**：时钟 / 快捷方式 / 控制面板 / 问答 / 通知 / 课表全面重排，字重与对比度提升，快捷方式按字号自动减列，时间卡新增月历 / 周历切换；**交互**：卡片内设置面板上浮淡入 / 下移淡出、Esc 收起、焦点还原；**配色**：两张问答卡文字颜色全部主题化（硬编码白字 → `OnAccentBrush`），修复文字与背景融合的问题；**输入框**：自动换行 + 限高（Enter 仍为真换行）；顺手修复打开 AI 设置后直接保存可能重置数据来源和解锁方式的问题 |
 | **0.11.0.2-dev1**（开发版，未发布） | **PockAi Agent 任务**：输入框左侧新增机器人按钮（设置可关、默认开），点按切换「任务交给岛上助手执行」——走增强接口 `RunAgentAsync`，工具 / 工作区 / MCP 沿用岛上助手配置；**文件按绝对路径投递**（最多 5 个，文本 / 代码 / PDF / Office / 图片），截屏走 `Screenshots` 通道；进度事件实时渲染（思考增量、回答快照、工具行按 `ToolCallId` 配对）；**审批引导**按 `ApprovalSource` 分流（`ApiDialog` → 「知道了」，`Assistant` → 「去岛上助手确认」）；Agent 保存的文件在气泡内可点击打开；失败状态翻译成可读提示（Busy / NotConfigured / AuthorizationDenied 等）。依赖 AIIsland 2.1.0-alpha.10+ 增强接口，缺接口时明确提示、普通问答不受影响 |
 | **0.11.0.1-dev1**（开发版，未发布） | **PockAi 语音输入**：输入框左侧麦克风按钮（Mic 图标，设置可关）点一下开始录音、再点停止，CSP 用 Win32 waveIn 采集 16 kHz / 16 位 / 单声道 PCM（60 秒自动截停），封成 WAV 后交给 AIIsland 增强接口 `RecognizeSpeechAsync` 本地转写（复用其 SenseVoice/Whisper 模型、无需 API Key），文字落进输入框待确认；录音中按钮变红 + 状态行计时，转写进度与「等待 AIIsland 授权」实时显示。增强接口是 internal，走运行时反射接入（类型 + `GetService(Type)` + 泛型委托工厂），缺接口时明确提示需 AIIsland 2.1.0-alpha.10+；切卡 / 关窗自动放弃录音 |
 | **0.11.0.0-dev.1**（开发版，未发布） | **PockAi 问答（隐藏卡）**：AIIsland 2.0.0.0+ 的深度联动形态——设置里打开开关且数据源为「直连 AIIsland 公开 API」后**替换**传统 AI 问答卡；仅版本 + 开关满足时菜单可见但锁定（提示切数据源），版本不足或未切换时菜单里只有传统卡；传统卡除去掉「尝鲜demo」角标外完全不变。新卡能力：**流式回答 + 思考过程折叠块 + 思考时间统计**（走 `ChatStreamAsync`，2.0.0.0 正式版无此方法时自动降级一次性问答）、**窗口按比例弹簧放大**（宽高 × 比例，默认 1.5 可调；内容淡出 → 窗口缩放 → 淡入，再点还原，**切卡自动还原**，放大态不写配置）、**AskUser / 审批覆盖层**（纯色面板 + 选项按钮 + 右上角忽略；接口层等 AIIsland 增强 API 公开后接入）、**拖文件上传**（磨砂遮罩「松手即可上传」，文本直读入输入框、图片作附件）、**截屏识别**；**语音输入**（0.11.0.1 起：麦克风图标点按录音 → AIIsland 本地转写 → 文字落进输入框）。AI 设置表单抽到共享层（两卡共用），新增「PockAi 问答」设置小节 |
@@ -241,7 +242,9 @@ dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --sampl
 |---|---|---|---|
 | [AdvancedTimeIsland](https://github.com/inf2147483647/AdvancedTimeIsland) | inf2147483647 | GPL-3.0 | 悬浮窗拖动 / 层级控制 / 课表栏的设计思路（仅阅读思路，未复制任何代码） |
 | [ClassIsland](https://github.com/ClassIsland/ClassIsland) 官方与[插件 API 文档](https://docs.classisland.tech/) | HelloWRC 与 ClassIsland 团队 | 本体 GPL-3.0 / PluginSdk LGPL-3.0 | 插件 SDK、设置页体系、提醒系统接入方式 |
-| [AIIsland](https://github.com/qbw101/aiisland) | 仇博文（qbw101） | GPL-3.0 | AI 配置跟随（兼容读取其 aisettings.json）与 AI 功能形态参考 |
+| [AIIsland](https://github.com/qbw101/aiisland) | 仇博文（qbw101） | GPL-3.0 | AI 配置跟随（兼容读取其 aisettings.json）、公开 API 与增强接口（2.1.0-alpha.12 试验包）与 AI 功能形态参考 |
+
+> **特别鸣谢 [qbw101](https://github.com/qbw101)**：他提供的 AIIsland 2.1.0-alpha.12 试验包带来了公开层的流式 / 视觉接口与**增强层的语音识别 / Agent 任务**，让思考过程、语音输入和 Agent 任务成为可能；还亲自提交 [PR #1](https://github.com/Max70941/ClassSidePocket/pull/1) 完成**桌面卡片 UI 重构**（系统亚克力、切卡动画、月历切换、文字对比度修正、输入框换行），并逐条指出配色与交互问题。**API 的大力支持与协同修改，是 0.11.0.3 能以现在这个形态发布的直接原因。**
 
 > **许可边界声明**：上述 GPL 项目仅作思路阅读与格式兼容，本插件未复制其任何代码。本项目**主动选择**以 **GPL-3.0** 发布，与 ClassIsland 宿主生态保持一致；完整协议文本见仓库 [LICENSE](LICENSE) 文件。
 
