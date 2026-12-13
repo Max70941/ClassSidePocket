@@ -219,7 +219,7 @@ public partial class PanelCard : UserControl, ICard
                 PanelList.Children.Add(new Border
                 {
                     Height = 1,
-                    Margin = new Thickness(8, 5, 8, 5),
+                    Margin = new Thickness(10, 3, 10, 3),
                     Background = _ctx.GetBrush("SidebarBorderBrush")
                 });
                 continue;
@@ -231,23 +231,34 @@ public partial class PanelCard : UserControl, ICard
 
     private Control CreateMenuButton(PanelActionItem item)
     {
-        var glyph = new Border
+        // 仅替换系统预设字标，保留用户自定义入口的图标。
+        var symbol = (item.Target, item.Glyph) switch
         {
-            Width = 20,
-            Height = 20,
-            CornerRadius = new CornerRadius(6),
-            Background = _ctx.GetBrush("AccentBrush"),
-            Opacity = 0.9,
-            VerticalAlignment = VerticalAlignment.Center,
-            Child = new TextBlock
-            {
-                Text = string.IsNullOrWhiteSpace(item.Glyph) ? "·" : item.Glyph,
-                FontSize = 10,
-                Foreground = Brushes.White,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            }
+            (ToggleMainTarget, "▣") => "\uE7F4",
+            ("classisland://app/profile/classplans", "课") => "\uE787",
+            ("classisland://app/profile/timelayouts", "时") => "\uE823",
+            ("classisland://app/profile/subjects", "科") => "\uE8F1",
+            ("classisland://app/profile/adjustment", "调") => "\uE8AB",
+            ("classisland://app/settings", "设") or (AiIslandSettingsTarget, "AI") => "\uE713",
+            ("classisland://app/settings/classisland.plugins", "插") => "\uE74C",
+            (SettingsPageTarget, "侧") => "\uE771",
+            ("classisland://app/helps", "?") => "\uE897",
+            (RestartTarget, "↻") => "\uE72C",
+            (AiIslandAssistantTarget, "岛") => "\uE8BD",
+            _ => null
         };
+        var useSymbol = OperatingSystem.IsWindows() && symbol is not null;
+        var glyph = new TextBlock
+        {
+            Text = useSymbol ? symbol : string.IsNullOrWhiteSpace(item.Glyph) ? "·" : item.Glyph,
+            FontSize = useSymbol ? 16 : 12,
+            Foreground = _ctx.GetBrush("SidebarSubtleBrush"),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        if (useSymbol)
+            glyph.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+            glyph.FontWeight = FontWeight.Normal;
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("20,*,12") };
         grid.Children.Add(glyph);
@@ -257,23 +268,25 @@ public partial class PanelCard : UserControl, ICard
             Text = item.Target == ToggleMainTarget && HostBridge.GetMainWindow()?.IsVisible == false
                 ? "显示主界面"
                 : item.Title,
-            FontSize = 12,
+            FontSize = _ctx.GetFontSize("SidebarFontNormal"),
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(8, 0, 0, 0),
+            Margin = new Thickness(12, 0, 0, 0),
             TextTrimming = TextTrimming.CharacterEllipsis,
             Foreground = _ctx.GetBrush("SidebarForegroundBrush")
         };
         Grid.SetColumn(title, 1);
         grid.Children.Add(title);
 
-        var chevron = new TextBlock
+        var chevron = new Avalonia.Controls.Shapes.Path
         {
-            Text = "›",
-            FontSize = 13,
-            Opacity = 0.45,
+            Width = 8, Height = 12,
+            Data = Geometry.Parse("M2 2L6 6L2 10"),
+            Opacity = 0.65,
+            IsVisible = item.Target.StartsWith("classisland://", StringComparison.OrdinalIgnoreCase),
+            Stroke = _ctx.GetBrush("SidebarSubtleBrush"),
+            StrokeThickness = 1.2,
             VerticalAlignment = VerticalAlignment.Center,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Foreground = _ctx.GetBrush("SidebarForegroundBrush")
+            HorizontalAlignment = HorizontalAlignment.Right
         };
         Grid.SetColumn(chevron, 2);
         grid.Children.Add(chevron);

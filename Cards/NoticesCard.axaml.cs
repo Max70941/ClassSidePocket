@@ -80,7 +80,7 @@ public partial class NoticesCard : UserControl, ICard
     bool ICard.PreferCompact => true;
     Control ICard.Content => this;
 
-    public string? StatusHint => "点卡片发送到 ClassIsland 提醒";
+    public string? StatusHint => null;
 
     public void OnActivated() => BuildNotices();
 
@@ -139,7 +139,7 @@ public partial class NoticesCard : UserControl, ICard
         {
             NoticeList.Children.Add(new TextBlock
             {
-                Text = "还没有通知事项。\n在下面输入文字，点「发布」就会出现在这里。",
+                Text = "暂无通知\n在下方输入内容即可发布",
                 FontSize = _ctx.GetFontSize("SidebarFontSmall"),
                 TextAlignment = TextAlignment.Center,
                 TextWrapping = TextWrapping.Wrap,
@@ -152,13 +152,16 @@ public partial class NoticesCard : UserControl, ICard
         {
             foreach (var item in notices)
             {
+                if (NoticeList.Children.Count > 0)
+                    NoticeList.Children.Add(new Border
+                    {
+                        Height = 1,
+                        Margin = new Thickness(4, 0),
+                        Background = _ctx.GetBrush("SidebarBorderBrush")
+                    });
                 NoticeList.Children.Add(CreateNoticeCard(item));
             }
         }
-
-        NoticeHintText.Text = notices.Count == 0
-            ? "输入文字后点「发布」"
-            : $"{notices.Count} 条 · 点卡片发送 · ⋯ 编辑 / 删除";
 
         _ctx.Bus.Publish(new NoticesChangedMessage(notices.Count));
     }
@@ -205,6 +208,7 @@ public partial class NoticesCard : UserControl, ICard
         {
             Text = item.Text,
             FontSize = _ctx.GetFontSize("SidebarFontNormal"),
+            FontWeight = FontWeight.SemiBold,
             TextWrapping = TextWrapping.NoWrap,
             Foreground = _ctx.GetBrush("SidebarForegroundBrush")
         };
@@ -213,7 +217,7 @@ public partial class NoticesCard : UserControl, ICard
         // 用一个固定高度的裁剪容器包住文字，动画就在它里面横向移动
         var clip = new Border
         {
-            Height = 18,
+            Height = Math.Max(20, Math.Ceiling(text.FontSize * 1.5)),
             ClipToBounds = true,
             Child = text
         };
@@ -221,14 +225,20 @@ public partial class NoticesCard : UserControl, ICard
         var time = new TextBlock
         {
             Text = item.DisplayTime + BuildLoopBadge(item),
+            TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = _ctx.GetFontSize("SidebarFontClock"),
             Margin = new Thickness(0, 3, 0, 0),
             Foreground = _ctx.GetBrush("SidebarSubtleBrush")
         };
 
-        var left = new StackPanel { Children = { clip, time } };
+        var left = new StackPanel { Children = { clip, time }, Margin = new Thickness(12, 0, 0, 0) };
 
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        grid.Children.Add(new Border
+        {
+            Background = _ctx.GetBrush("AccentBrush"), Width = 3, CornerRadius = new CornerRadius(2),
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4)
+        });
         grid.Children.Add(left);
 
         var menu = new Button
@@ -249,11 +259,13 @@ public partial class NoticesCard : UserControl, ICard
 
         var card = new Border
         {
-            Padding = new Thickness(10, 8, 6, 8),
+            Padding = new Thickness(5, 12, 3, 12),
+            CornerRadius = new CornerRadius(6),
             Child = grid,
             Cursor = new Cursor(StandardCursorType.Hand)
         };
-        card.Classes.Add("card");
+        ToolTip.SetTip(card, "点击发送到 ClassIsland 提醒");
+        card.Classes.Add("notice");
 
         card.PointerPressed += (_, e) =>
         {

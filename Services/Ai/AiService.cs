@@ -13,9 +13,17 @@ using ClassSidePocket.Models;
 namespace ClassSidePocket.Services.Ai;
 
 /// <summary>
-/// 一次对话的结果：回复文本 + 本次消耗的 token 数。
+/// 一次对话的结果：回复文本 + 本次消耗的 token 数 + 思考过程（0.11.0.0-dev.1 起）。
 /// </summary>
-public sealed record AiReply(string Content, int Tokens);
+public sealed record AiReply(string Content, int Tokens, string Reasoning = "");
+
+/// <summary>
+/// 流式对话的一段增量（0.11.0.0-dev.1）。
+/// </summary>
+/// <param name="Content">累计正文。</param>
+/// <param name="Reasoning">累计思考过程（厂商不返回时为空）。</param>
+/// <param name="Status">阶段状态：searching / answering / 空。</param>
+public sealed record AiStreamProgress(string Content, string Reasoning, string Status = "");
 
 /// <summary>
 /// 调用兼容 OpenAI Chat Completions 格式的接口，并尝试从 AIIsland 插件读取已配置好的连接信息。
@@ -25,6 +33,15 @@ public static class AiService
     private static readonly HttpClient Http = new()
     {
         Timeout = TimeSpan.FromSeconds(60)
+    };
+
+    /// <summary>
+    /// 流式专用客户端：长回答可能超过 60 秒，超时交给 CancellationToken 控制
+    /// （0.11.0.0-dev.1）。
+    /// </summary>
+    private static readonly HttpClient HttpStream = new()
+    {
+        Timeout = Timeout.InfiniteTimeSpan
     };
 
     /// <summary>
@@ -122,6 +139,270 @@ public static class AiService
         }
 
         return new AiReply(content, tokens);
+    }
+
+    /// <summary>
+    /// 流式对话（0.11.0.0-dev.1）：边生成边回调累计正文与思考过程。
+    /// 直连 AIIsland 轨优先走 <c>ChatStreamAsync</c>（2.1 alpha+ 才有）；
+    /// 方法不存在（2.0.0.0 正式版）时降级为一次性问答，不打断使用。
+    /// </summary>
+    public static async Task<AiReply> ChatStreamAsync(
+        AiConfig config,
+        IReadOnlyList<(string Role, string Content)> messages,
+        Action<AiStreamProgress> onProgress,
+        CancellationToken cancellationToken = default)
+    {
+        // 轨道 3：直连 AIIsland——思考过程与阶段状态都来自它的流式接口
+        if (config.EffectiveBackend == AiBackend.AiIslandApi)
+        {
+            var system = messages.FirstOrDefault(m => m.Role == "system").Content ?? config.SystemPrompt;
+            var user = messages.LastOrDefault(m => m.Role == "user").Content;
+            if (string.IsNullOrWhiteSpace(user))
+            {
+                throw new InvalidOperationException("没有可发送的提问内容。");
+            }
+
+            var streamed = await AiIslandBridge.TryChatStreamAsync(
+                system, user,
+                (content, reasoning, status) => onProgress(new AiStreamProgress(content, reasoning, status)),
+                cancellationToken);
+
+            if (streamed is not null)
+            {
+                return streamed;
+            }
+
+            // 2.0.0.0 正式版没有 ChatStreamAsync：退回基础问答
+            var answer = await AiIslandBridge.ChatAsync(system, user, cancellationToken);
+            onProgress(new AiStreamProgress(answer, ""));
+            return new AiReply(answer,
+                EstimateTokens(system) + EstimateTokens(user) + EstimateTokens(answer));
+        }
+
+        var effective = Resolve(config);
+        ValidateHttpConfig(config, effective);
+
+        var payload = new
+        {
+            model = effective.Model,
+            temperature = 0.7,
+            stream = true,
+            messages = messages.Select(m => new { role = m.Role, content = m.Content }).ToArray()
+        };
+
+        // 流式专用客户端：Timeout 交给 CancellationToken（长回答可能超过普通 60s）
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(180));
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, effective.Endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", effective.ApiKey);
+        request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+        using var response = await HttpStream.SendAsync(
+            request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync(timeoutCts.Token);
+            throw new InvalidOperationException($"接口返回 HTTP {(int)response.StatusCode}：{Truncate(errorBody, 300)}");
+        }
+
+        await using var stream = await response.Content.ReadAsStreamAsync(timeoutCts.Token);
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+
+        var content = new StringBuilder();
+        var reasoning = new StringBuilder();
+
+        while (true)
+        {
+            var line = await reader.ReadLineAsync(timeoutCts.Token);
+            if (line is null)
+            {
+                break;
+            }
+
+            // SSE：只关心 data: 行，空行与注释行跳过
+            if (line.Length == 0 || line[0] == ':' || !line.StartsWith("data:", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var data = line[5..].Trim();
+            if (data.Length == 0)
+            {
+                continue;
+            }
+
+            if (data == "[DONE]")
+            {
+                break;
+            }
+
+            AiStreamProgress? progress = null;
+            try
+            {
+                using var document = JsonDocument.Parse(data);
+                if (!document.RootElement.TryGetProperty("choices", out var choices) ||
+                    choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
+                {
+                    continue;
+                }
+
+                var choice = choices[0];
+                if (!choice.TryGetProperty("delta", out var delta))
+                {
+                    continue;
+                }
+
+                if (delta.TryGetProperty("content", out var contentDelta) &&
+                    contentDelta.ValueKind == JsonValueKind.String)
+                {
+                    content.Append(contentDelta.GetString());
+                }
+
+                // 思考过程：DeepSeek 系叫 reasoning_content，部分厂商叫 reasoning
+                if (delta.TryGetProperty("reasoning_content", out var reasoningDelta) &&
+                    reasoningDelta.ValueKind == JsonValueKind.String)
+                {
+                    reasoning.Append(reasoningDelta.GetString());
+                }
+                else if (delta.TryGetProperty("reasoning", out var reasoningAlt) &&
+                         reasoningAlt.ValueKind == JsonValueKind.String)
+                {
+                    reasoning.Append(reasoningAlt.GetString());
+                }
+
+                progress = new AiStreamProgress(content.ToString(), reasoning.ToString());
+            }
+            catch (JsonException)
+            {
+                // 个别服务会插入非 JSON 的心跳行：跳过，不中断整次生成
+                continue;
+            }
+
+            if (progress is not null)
+            {
+                onProgress(progress);
+            }
+        }
+
+        var finalContent = content.ToString();
+        var finalReasoning = reasoning.ToString();
+        onProgress(new AiStreamProgress(finalContent, finalReasoning));
+
+        return new AiReply(finalContent,
+            messages.Sum(m => EstimateTokens(m.Content)) + EstimateTokens(finalContent),
+            finalReasoning);
+    }
+
+    /// <summary>
+    /// 带图片的对话（0.11.0.0-dev.1）。直连 AIIsland 走它的 <c>ChatWithImageAsync</c>
+    /// （2.1 alpha+）；自定义 / 跟随配置轨按 OpenAI vision 格式组装 content 数组。
+    /// </summary>
+    public static async Task<AiReply> ChatWithImageAsync(
+        AiConfig config,
+        string systemPrompt,
+        string userMessage,
+        byte[] imageData,
+        string? imageMimeType,
+        CancellationToken cancellationToken = default)
+    {
+        var mime = string.IsNullOrWhiteSpace(imageMimeType) ? "image/png" : imageMimeType;
+
+        if (config.EffectiveBackend == AiBackend.AiIslandApi)
+        {
+            var streamed = await AiIslandBridge.TryChatWithImageAsync(
+                systemPrompt, userMessage, imageData, mime, cancellationToken);
+            if (streamed is null)
+            {
+                throw new InvalidOperationException(
+                    "当前 AIIsland 版本不支持图片问答（需要 2.1.0 及以上的试验版）。");
+            }
+
+            return streamed;
+        }
+
+        var effective = Resolve(config);
+        ValidateHttpConfig(config, effective);
+
+        var dataUri = $"data:{mime};base64,{Convert.ToBase64String(imageData)}";
+        var payload = new
+        {
+            model = effective.Model,
+            temperature = 0.7,
+            messages = new object[]
+            {
+                new { role = "system", content = systemPrompt },
+                new
+                {
+                    role = "user",
+                    content = new object[]
+                    {
+                        new { type = "text", text = userMessage },
+                        new { type = "image_url", image_url = new { url = dataUri } }
+                    }
+                }
+            }
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, effective.Endpoint);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", effective.ApiKey);
+        request.Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+
+        using var response = await Http.SendAsync(request, cancellationToken);
+        var body = await response.Content.ReadAsStringAsync(cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"接口返回 HTTP {(int)response.StatusCode}：{Truncate(body, 300)}");
+        }
+
+        using var document = JsonDocument.Parse(body);
+        if (!document.RootElement.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0)
+        {
+            throw new InvalidOperationException($"接口返回内容无法解析：{Truncate(body, 300)}");
+        }
+
+        var message = choices[0].GetProperty("message");
+        var content = message.TryGetProperty("content", out var contentElement)
+            ? contentElement.GetString() ?? ""
+            : "";
+
+        return new AiReply(content, EstimateTokens(systemPrompt) + EstimateTokens(userMessage) + EstimateTokens(content));
+    }
+
+    /// <summary>
+    /// 直连 AIIsland 时读取「当前模型是否支持图片」。非该轨或接口不可用时返回 null（未知）。
+    /// </summary>
+    public static bool? SupportsVision(AiConfig config)
+    {
+        if (config.EffectiveBackend != AiBackend.AiIslandApi)
+        {
+            return null;
+        }
+
+        return AiIslandBridge.TryGetVisionSupport(out var supported) ? supported : null;
+    }
+
+    /// <summary>HTTP 轨的公共校验（地址 / Key / https 白名单）。</summary>
+    private static void ValidateHttpConfig(AiConfig config, AiConfig effective)
+    {
+        if (string.IsNullOrWhiteSpace(effective.Endpoint))
+        {
+            throw new InvalidOperationException("还没有填写接口地址。");
+        }
+
+        if (string.IsNullOrWhiteSpace(effective.ApiKey))
+        {
+            throw new InvalidOperationException(
+                config.EffectiveBackend == AiBackend.FollowConfig ? "跟随 AIIsland 失败：没读到它的 API Key。" : "还没有填写 API Key。");
+        }
+
+        if (!IsEndpointAllowed(effective.Endpoint))
+        {
+            throw new InvalidOperationException(
+                "接口地址必须是 https://（本机调试可用 http://localhost 或 http://127.0.0.1）。");
+        }
     }
 
     /// <summary>

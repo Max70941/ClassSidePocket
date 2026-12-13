@@ -5,7 +5,9 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Styling;
+using Avalonia.Platform;
 using ClassSidePocket.Models;
+using ClassSidePocket.Shell.Layer;
 using ClassSidePocket.Shell.Bridge;
 
 namespace ClassSidePocket.Views;
@@ -13,10 +15,15 @@ namespace ClassSidePocket.Views;
 /// <summary>
 /// 外观：主题、磨砂玻璃、透明度、自定义背景图、字体字号。
 /// 所有值都来自 <see cref="AppearanceSettings"/>，设置页保存后调用 <see cref="ApplyAppearance"/> 实时生效。
-/// 8 个画刷 Key 是主题系统的唯一接口面（HANDOFF §8），不能改成写死颜色。
+/// 文字、表面和强调色统一使用随主题变化的资源。
 /// </summary>
 public partial class PocketWindow
 {
+    private readonly DesktopAcrylic _desktopAcrylic = new();
+    private static readonly WindowTransparencyLevel[] TransparentLevels = { WindowTransparencyLevel.Transparent };
+    private static readonly WindowTransparencyLevel[] BlurLevels =
+        { WindowTransparencyLevel.AcrylicBlur, WindowTransparencyLevel.Blur, WindowTransparencyLevel.Transparent };
+
     /// <summary>
     /// 把当前设置应用到窗口。
     /// </summary>
@@ -28,18 +35,18 @@ public partial class PocketWindow
         var variant = ResolveTheme(appearance.Theme);
         RequestedThemeVariant = variant;
         ApplyThemePalette(appearance.Theme);
-
-        // 磨砂玻璃：走系统的亚克力模糊；非 Windows 平台会自动降级为透明
-        TransparencyLevelHint = appearance.UseAcrylic
-            ? new[] { WindowTransparencyLevel.AcrylicBlur }
-            : new[] { WindowTransparencyLevel.Transparent };
-
         ApplyBackgroundImage(appearance);
-        ApplyPanelBrush(appearance);
+        ApplyBackdrop();
         ApplyTypography(settings);
 
         // 功能开关可能刚被改过：刷新锁图标，当前卡片要是被关了就先切走
         RefreshFeatureLocks();
+    }
+
+    private void OnPlatformColorsChanged(object? sender, PlatformColorValues colors)
+    {
+        if (_plugin.Settings.Appearance.Theme == SidebarTheme.FollowSystem)
+            RequestedThemeVariant = colors.ThemeVariant == PlatformThemeVariant.Dark ? ThemeVariant.Dark : ThemeVariant.Light;
     }
 
     private static ThemeVariant ResolveTheme(SidebarTheme theme) => theme switch
@@ -48,8 +55,9 @@ public partial class PocketWindow
         SidebarTheme.White => ThemeVariant.Light,
         SidebarTheme.IslandDark => ThemeVariant.Dark,
         SidebarTheme.IslandLight => ThemeVariant.Light,
-        SidebarTheme.FollowSystem => ThemeVariant.Default,
-        _ => GetHostTheme()
+        SidebarTheme.FollowSystem => Application.Current?.PlatformSettings?.GetColorValues().ThemeVariant
+            == PlatformThemeVariant.Dark ? ThemeVariant.Dark : ThemeVariant.Light,
+        _ => ThemeVariant.Default
     };
 
     /// <summary>
@@ -59,99 +67,62 @@ public partial class PocketWindow
     /// </summary>
     private void ApplyThemePalette(SidebarTheme theme)
     {
-        var island = theme is SidebarTheme.IslandDark or SidebarTheme.IslandLight;
-
-        // 面板画刷 key → 宿主 Fluent 资源 key
-        (string Ours, string Host, string Fallback)[] map =
+        (string Ours, string Host)[] map =
         {
-            ("SidebarBackgroundBrush", "AcrylicBackgroundFillColorDefaultBrush", "#C81C1C1C"),
-            ("SidebarBorderBrush", "ControlStrokeColorDefaultBrush", "#2BFFFFFF"),
-            ("SidebarForegroundBrush", "TextFillColorPrimaryBrush", "#F2FFFFFF"),
-            ("SidebarSubtleBrush", "TextFillColorSecondaryBrush", "#9AFFFFFF"),
-            ("SidebarHoverBrush", "ControlFillColorSecondaryBrush", "#15FFFFFF"),
-            ("SidebarPressedBrush", "ControlFillColorTertiaryBrush", "#2EFFFFFF"),
-            ("CardBrush", "CardBackgroundFillColorDefaultBrush", "#12FFFFFF"),
-            ("AccentBrush", "AccentFillColorDefaultBrush", "#FF4CC2FF"),
+            ("SidebarBackgroundBrush", "SolidBackgroundFillColorBaseBrush"),
+            ("SidebarBorderBrush", "ControlStrokeColorDefaultBrush"),
+            ("SidebarForegroundBrush", "TextFillColorPrimaryBrush"),
+            ("SidebarSubtleBrush", "TextFillColorSecondaryBrush"),
+            ("SidebarHoverBrush", "ControlFillColorSecondaryBrush"),
+            ("SidebarPressedBrush", "ControlFillColorTertiaryBrush"),
+            ("CardBrush", "CardBackgroundFillColorDefaultBrush"),
+            ("AccentBrush", "AccentFillColorDefaultBrush"),
+            ("OnAccentBrush", "TextOnAccentFillColorPrimaryBrush"),
         };
 
-        if (!island)
+        foreach (var (ours, host) in map)
         {
-            foreach (var (ours, _, _) in map)
-            {
-                Resources.Remove(ours);
-            }
-
-            return;
+            // 缺少宿主资源时直接回到对应主题字典，避免浅色主题误用白字。
+            Resources.Remove(ours);
+            if (theme is SidebarTheme.IslandDark or SidebarTheme.IslandLight &&
+                this.TryFindResource(host, ActualThemeVariant, out var value) && value is ISolidColorBrush brush)
+                Resources[ours] = brush;
         }
 
-        var light = theme == SidebarTheme.IslandLight;
-        foreach (var (ours, host, fallbackDark) in map)
-        {
-            var fallbackColor = Color.Parse(light ? LightenFallback(fallbackDark) : fallbackDark);
-            IBrush brush;
-            try
-            {
-                // 优先取宿主当前主题里的同名画刷（FluentAvalonia 提供的 WinUI 风格 token）
-                if (this.TryFindResource(host, out var found) && found is IBrush hostBrush)
-                {
-                    brush = hostBrush;
-                }
-                else if (Application.Current?.Resources.TryGetValue(host, out var appFound) == true &&
-                         appFound is IBrush appBrush)
-                {
-                    brush = appBrush;
-                }
-                else
-                {
-                    brush = new SolidColorBrush(fallbackColor);
-                }
-            }
-            catch
-            {
-                brush = new SolidColorBrush(fallbackColor);
-            }
-
-            Resources[ours] = brush;
-        }
+        // 卡片代码生成的控件持有画刷引用。原地更新，保留聊天记录和输入状态。
+        foreach (var (key, brush) in _cardBrushes)
+            if (this.TryGetResource(key, ActualThemeVariant, out var resource) && resource is ISolidColorBrush solid)
+                brush.Color = solid.Color;
     }
 
-    /// <summary>深色兜底色改成对应的浅色版（透明度通道不动，只反转明度）。</summary>
-    private static string LightenFallback(string darkHex) => darkHex[^7..] switch
+    private void ApplyBackdrop()
     {
-        "1C1C1C" => "#C8F3F3F3",
-        _ => darkHex
-    };
+        var appearance = _plugin.Settings.Appearance;
+        var frost = appearance.UseAcrylic && !_dragVisualActive;
+        var dark = ActualThemeVariant == ThemeVariant.Dark;
+        // 桌面卡片常驻后台。优先使用由 Windows 合成器采样的 HostBackdropBrush，
+        // DWM 的 transient backdrop 可能在失焦时失去透明度，只在前者不可用时启用。
+        if (!frost)
+            _desktopAcrylic.Apply(this, false, dark);
+        TransparencyLevelHint = frost ? BlurLevels : TransparentLevels;
+        var level = ActualTransparencyLevel;
+        var composed = level == WindowTransparencyLevel.AcrylicBlur || level == WindowTransparencyLevel.Blur;
+        var native = frost && _desktopAcrylic.Apply(this, !composed && level == WindowTransparencyLevel.Transparent, dark);
 
-    /// <summary>
-    /// 从画刷资源读取底色，按“透明程度”合成面板背景。
-    /// </summary>
-    private void ApplyPanelBrush(AppearanceSettings appearance)
-    {
-        var baseColor = Resources.TryGetValue("SidebarBackgroundBrush", out var b) && b is ISolidColorBrush solid
-            ? solid.Color
-            : (RequestedThemeVariant == ThemeVariant.Light ? Colors.White : Color.Parse("#1E1E1E"));
+        var color = GetBrush("SidebarBackgroundBrush") is ISolidColorBrush solid
+            ? solid.Color : dark ? Color.FromRgb(32, 32, 32) : Color.FromRgb(243, 243, 243);
+        var amount = 1 - Math.Clamp(appearance.Opacity / 100.0, 0, 1);
+        // 75% 透明度时浅色约 38% 着色、深色约 51%，保留壁纸色彩和文字对比。
+        var glass = !appearance.UseAcrylic ? amount
+            : native ? amount * amount
+            : frost && composed ? Math.Pow(amount, dark ? 0.49 : 0.70)
+            : _dragVisualActive ? 0.82 : 1;
 
-        // 0 = 完全不透明（alpha 255），100 = 只剩文字和控件
-        var alpha = Math.Clamp(255.0 * (1 - appearance.Opacity / 100.0), 0, 255);
-        var brush = new SolidColorBrush(Color.FromArgb((byte)alpha, baseColor.R, baseColor.G, baseColor.B));
-
-        PanelRoot.Background = brush;
-        CollapsedRoot.Background = brush;
-    }
-
-    /// <summary>
-    /// 读 ClassIsland 当前使用的主题。宿主还没起来时退回跟随系统。
-    /// </summary>
-    private static ThemeVariant GetHostTheme()
-    {
-        try
-        {
-            return Application.Current?.ActualThemeVariant ?? ThemeVariant.Default;
-        }
-        catch
-        {
-            return ThemeVariant.Default;
-        }
+        IBrush Tint(double opacity) => new SolidColorBrush(Color.FromArgb(
+            (byte)Math.Round(255 * opacity), color.R, color.G, color.B));
+        TransparencyBackgroundFallback = Tint(1);
+        CollapsedRoot.Background = Tint(glass);
+        PanelRoot.Background = BackgroundImage.Source is null ? CollapsedRoot.Background : Tint(amount);
     }
 
     /// <summary>
@@ -160,10 +131,12 @@ public partial class PocketWindow
     private void ApplyBackgroundImage(AppearanceSettings appearance)
     {
         var path = appearance.BackgroundImagePath;
+        var oldImage = BackgroundImage.Source as Bitmap;
 
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
         {
             BackgroundImage.Source = null;
+            oldImage?.Dispose();
             BackgroundImageHost.IsVisible = false;
             return;
         }
@@ -182,6 +155,10 @@ public partial class PocketWindow
             BackgroundImage.Source = null;
             BackgroundImageHost.IsVisible = false;
         }
+        finally
+        {
+            oldImage?.Dispose();
+        }
     }
 
     /// <summary>
@@ -196,11 +173,12 @@ public partial class PocketWindow
         var ratio = baseSize / 13.0;
         var scale = ratio * (settings.Appearance.HighDpiProfile ? 1.5 : 1.0);
 
-        Resources["SidebarFontLarge"] = 13.0 * scale;
-        Resources["SidebarFontNormal"] = 12.0 * scale;
-        Resources["SidebarFontSmall"] = 11.0 * scale;
-        Resources["SidebarFontTiny"] = 10.0 * scale;
-        Resources["SidebarFontClock"] = 9.0 * scale;
+        Resources["SidebarFontGreeting"] = Math.Clamp(19.5 * scale, 18, 29);
+        Resources["SidebarFontLarge"] = 14.0 * scale;
+        Resources["SidebarFontNormal"] = 13.0 * scale;
+        Resources["SidebarFontSmall"] = 12.0 * scale;
+        Resources["SidebarFontTiny"] = 11.0 * scale;
+        Resources["SidebarFontClock"] = 11.0 * scale;
 
         // 时间卡片的字号是独立设置的，不再跟着基准字号缩放
         Resources["SidebarFontClockTime"] = Math.Clamp(clock.FontSize, 16, 96);

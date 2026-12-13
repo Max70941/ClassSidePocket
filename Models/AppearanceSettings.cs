@@ -44,7 +44,7 @@ public class AppearanceSettings
     public double BlurAmount { get; set; } = 60;
 
     /// <summary>
-    /// 窗口透明程度，0-100。0 = 完全不透明，100 = 只有文字和控件。
+    /// 底色透明程度，0-100。100 时保留系统材质或自定义背景。
     /// </summary>
     public double Opacity { get; set; } = 75;
 

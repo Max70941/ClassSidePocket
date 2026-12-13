@@ -1,7 +1,9 @@
 using System;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
-using ClassSidePocket.Messaging;
 using ClassSidePocket.Services.Weather;
 
 namespace ClassSidePocket.Cards;
@@ -17,7 +19,22 @@ public partial class TimeCard : UserControl, ICard
     private readonly DispatcherTimer _weatherTimer = new() { Interval = TimeSpan.FromSeconds(20) };
 
     private WeatherSnapshot _weather = WeatherSnapshot.Empty;
-    private bool _weatherLoaded;
+    private DateTime _calendarDate;
+    private int _currentWeek;
+    private int _weeks;
+    private bool _preferWeek;
+
+    private void SelectWeek(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _preferWeek = true;
+        UpdateLayoutMode();
+    }
+
+    private void SelectMonth(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        _preferWeek = false;
+        UpdateLayoutMode();
+    }
 
     private static readonly string[] WeekdayNames =
     {
@@ -29,6 +46,7 @@ public partial class TimeCard : UserControl, ICard
         _ctx = ctx;
         InitializeComponent();
 
+        SizeChanged += (_, _) => UpdateLayoutMode();
         _weatherTimer.Tick += (_, _) => RefreshWeather();
         _weatherTimer.Start();
         RefreshWeather();
@@ -36,13 +54,17 @@ public partial class TimeCard : UserControl, ICard
 
     public string Id => "time";
     public int LegacyIndex => 0;
-    public string Title => "主页";
+    public string Title => "时钟";
     public string Subtitle => "";
     bool ICard.IsEnabled => _ctx.Plugin.Settings.Features.Clock;
     bool ICard.PreferCompact => true;
     Control ICard.Content => this;
 
-    public void OnActivated() => RefreshWeather();
+    public void OnActivated()
+    {
+        RefreshWeather();
+        UpdateClock();
+    }
 
     public void OnDeactivated()
     {
@@ -54,7 +76,7 @@ public partial class TimeCard : UserControl, ICard
     {
     }
 
-    public void ReloadSettings() => RefreshWeather();
+    public void ReloadSettings() => OnActivated();
 
     public void OnShutdown() => _weatherTimer.Stop();
 
@@ -93,7 +115,68 @@ public partial class TimeCard : UserControl, ICard
         TimeDateText.Text = date;
         TimeDateText.IsVisible = clock.ShowClock && date.Length > 0;
 
-        ApplyWeatherUi();
+        if (_calendarDate != now.Date && clock.ShowDate && clock.ShowClock)
+            BuildCalendar(now.Date);
+        UpdateLayoutMode();
+    }
+
+    private void UpdateLayoutMode()
+    {
+        var clock = _ctx.Plugin.Settings.Clock;
+        var showCalendar = clock.ShowClock && clock.ShowDate && Bounds.Width >= 220 && Bounds.Height >= 230;
+        CalendarSection.IsVisible = Calendar.IsVisible = showCalendar;
+        if (showCalendar)
+        {
+            // 月历容不下时只显示本周，给时钟和天气预留空间。
+            var canFitMonth = Bounds.Height >= 198 + 32 * _weeks + Math.Max(0, clock.FontSize - 34);
+            CalendarModes.IsVisible = canFitMonth;
+            var full = !_preferWeek && canFitMonth;
+            Grid.SetColumn(CalendarMark, full ? 2 : 1);
+            for (var row = 1; row <= 6; row++)
+                Calendar.RowDefinitions[row].Height = new GridLength((full && row <= _weeks) || row == _currentWeek ? 32 : 0);
+        }
+        var space = Bounds.Height >= 135 || !clock.ShowClock;
+        WeatherCard.IsVisible = space && clock.ShowWeather && _weather.Available;
+        WeatherDetailText.IsVisible = Bounds.Width >= 260 && !string.IsNullOrWhiteSpace(_weather.Detail);
+        TimeHintText.IsVisible = space && clock.ShowWeather && !_weather.Available;
+    }
+
+    private void BuildCalendar(DateTime today)
+    {
+        _calendarDate = today;
+        CalendarTitle.Text = $"{today.Month} 月";
+        Calendar.Children.Clear();
+        var first = today.AddDays(1 - today.Day);
+        var start = first.AddDays(-(((int)first.DayOfWeek + 6) % 7));
+        _currentWeek = (today - start).Days / 7 + 1;
+        _weeks = ((first.AddMonths(1) - start).Days + 6) / 7;
+        for (var i = 0; i < 7 * (_weeks + 1); i++)
+        {
+            var heading = i < 7;
+            var date = start.AddDays(i - 7);
+            var current = !heading && date == today;
+            var label = new TextBlock
+            {
+                Text = heading ? "一二三四五六日"[i].ToString() : date.Day.ToString(),
+                FontSize = heading ? 12 : 14,
+                FontWeight = current ? FontWeight.Bold : FontWeight.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Opacity = !heading && date.Month != today.Month ? 0.45 : 1
+            };
+            label.Bind(TextBlock.ForegroundProperty, this.GetResourceObservable(
+                current ? "OnAccentBrush" : heading ? "SidebarSubtleBrush" : "SidebarForegroundBrush"));
+            var cell = new Border { Child = label, ClipToBounds = true };
+            if (current)
+            {
+                cell.Width = cell.Height = 28;
+                cell.CornerRadius = new CornerRadius(14);
+                cell.Bind(Border.BackgroundProperty, this.GetResourceObservable("AccentBrush"));
+            }
+            Grid.SetRow(cell, i / 7);
+            Grid.SetColumn(cell, i % 7);
+            Calendar.Children.Add(cell);
+        }
     }
 
     /// <summary>
@@ -101,47 +184,24 @@ public partial class TimeCard : UserControl, ICard
     /// </summary>
     private void RefreshWeather()
     {
-        if (!_ctx.Plugin.Settings.Clock.ShowWeather)
-        {
-            _weather = WeatherSnapshot.Empty;
-            _weatherLoaded = true;
-            ApplyWeatherUi();
-            return;
-        }
-
-        _weather = WeatherReader.Read();
-        _weatherLoaded = true;
+        _weather = _ctx.Plugin.Settings.Clock.ShowWeather ? WeatherReader.Read() : WeatherSnapshot.Empty;
         ApplyWeatherUi();
     }
 
     private void ApplyWeatherUi()
     {
-        var clock = _ctx.Plugin.Settings.Clock;
-
-        if (!clock.ShowWeather)
-        {
-            WeatherCard.IsVisible = false;
-            TimeHintText.Text = "天气显示已在设置里关闭";
-            return;
-        }
-
+        UpdateLayoutMode();
         if (!_weather.Available)
         {
-            WeatherCard.IsVisible = false;
-            TimeHintText.Text = _weatherLoaded
-                ? "暂未读到天气，请在 ClassIsland 的天气设置里刷新一次"
-                : "正在读取 ClassIsland 的天气…";
+            TimeHintText.Text = "可在 ClassIsland 天气设置中刷新天气";
             return;
         }
 
-        WeatherCard.IsVisible = true;
         WeatherIconText.Text = _weather.Icon;
         WeatherText.Text = string.IsNullOrWhiteSpace(_weather.City)
             ? _weather.Text
             : $"{_weather.City} · {_weather.Text}";
         WeatherTempText.Text = _weather.Temperature;
         WeatherDetailText.Text = _weather.Detail;
-        WeatherDetailText.IsVisible = !string.IsNullOrWhiteSpace(_weather.Detail);
-        TimeHintText.Text = "天气同步自 ClassIsland";
     }
 }

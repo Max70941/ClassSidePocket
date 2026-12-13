@@ -1,6 +1,10 @@
 using System;
+using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Threading;
+using ClassSidePocket.PresentationModes;
 
 namespace ClassSidePocket.Shell.Sheet;
 
@@ -12,6 +16,9 @@ public interface IShellSurface
 {
     /// <summary>通用弹层遮罩容器。</summary>
     Grid SheetHost { get; }
+
+    Border SheetCard { get; }
+    ScrollViewer SheetScroll { get; }
 
     /// <summary>弹层标题。</summary>
     TextBlock SheetTitle { get; }
@@ -41,8 +48,27 @@ public interface IShellSurface
 /// <summary>
 /// 通用弹层 + 表单辅助服务：设置页、表单、选择菜单都复用它，避免为每个功能单独开窗口。
 /// </summary>
-public sealed class SheetService(IShellSurface surface)
+public sealed class SheetService
 {
+    private readonly IShellSurface surface;
+    private readonly TranslateTransform _offset = new();
+    private readonly DispatcherTimer _motion = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private long _started;
+    private double _from;
+    private bool _closing;
+    private IInputElement? _returnFocus;
+
+    public SheetService(IShellSurface surface)
+    {
+        this.surface = surface;
+        surface.SheetCard.RenderTransform = _offset;
+        _motion.Tick += (_, _) =>
+        {
+            var elapsed = Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
+            ApplyMotionFrame(elapsed / (_closing ? 160 : 200));
+        };
+    }
+
     private Action? _sheetOk;
     private Action? _sheetExtra;
 
@@ -74,15 +100,61 @@ public sealed class SheetService(IShellSurface surface)
         surface.SheetExtraButton.Content = extraText ?? "";
         surface.SheetExtraButton.IsVisible = onExtra is not null && !string.IsNullOrEmpty(extraText);
 
-        surface.SheetHost.IsVisible = true;
+        if (!IsOpen)
+        {
+            _returnFocus = TopLevel.GetTopLevel(surface.SheetHost)?.FocusManager?.GetFocusedElement();
+            surface.SheetHost.Opacity = 0;
+            surface.SheetHost.IsVisible = true;
+        }
+        surface.SheetScroll.Offset = default;
+        surface.SheetCard.IsHitTestVisible = true;
+        surface.SheetHost.Focus();
+        Animate(false);
     }
 
     public void Close()
     {
+        if (!IsOpen || _closing) return;
+        _sheetOk = _sheetExtra = null;
+        surface.SheetCard.IsHitTestVisible = false;
+        surface.SheetHost.Focus();
+        Animate(true);
+    }
+
+    // 中途反向时从当前透明度续播。共用一只计时器，避免旧的关闭回调清掉新表单。
+    private void Animate(bool closing)
+    {
+        _closing = closing;
+        _from = surface.SheetHost.Opacity;
+        _started = Stopwatch.GetTimestamp();
+        _motion.Start();
+        ApplyMotionFrame(_from == (closing ? 0 : 1) ? 1 : 0);
+    }
+
+    private void ApplyMotionFrame(double fraction)
+    {
+        var t = Math.Clamp(fraction, 0, 1);
+        var amount = _closing ? _from * (1 - t * t) : SwipeMotion.Gradient(t, _from, 1);
+        surface.SheetHost.Opacity = amount;
+        _offset.Y = 14 * (1 - amount);
+        if (t < 1) return;
+
+        _motion.Stop();
+        if (_closing)
+        {
+            var focus = _returnFocus;
+            Reset();
+            focus?.Focus();
+        }
+    }
+
+    internal void Reset()
+    {
+        _motion.Stop();
+        _returnFocus = null;
+        _sheetOk = _sheetExtra = null;
         surface.SheetHost.IsVisible = false;
         surface.SheetBody.Children.Clear();
-        _sheetOk = null;
-        _sheetExtra = null;
     }
 
     public void Ok_OnClick()
@@ -117,10 +189,14 @@ public sealed class SheetService(IShellSurface surface)
 
     #region 表单辅助
 
+    // 表单继承卡片的字号偏好，限制窄窗口中字段和按钮的最大字号。
+    public double FieldSize => Math.Clamp(surface.GetFontSize("SidebarFontSmall"), 12, 17);
+
     public TextBlock Label(string text) => new()
     {
         Text = text,
-        FontSize = 10,
+        FontSize = FieldSize,
+        TextWrapping = TextWrapping.Wrap,
         Margin = new Avalonia.Thickness(0, 4, 0, 0),
         Foreground = surface.GetBrush("SidebarSubtleBrush")
     };
@@ -131,7 +207,7 @@ public sealed class SheetService(IShellSurface surface)
     public TextBlock Hint(string text) => new()
     {
         Text = text,
-        FontSize = 10,
+        FontSize = FieldSize - 1,
         TextWrapping = Avalonia.Media.TextWrapping.Wrap,
         Foreground = surface.GetBrush("SidebarSubtleBrush")
     };
@@ -139,8 +215,8 @@ public sealed class SheetService(IShellSurface surface)
     public TextBlock Section(string text) => new()
     {
         Text = text,
-        FontSize = 11,
-        FontWeight = Avalonia.Media.FontWeight.SemiBold,
+        FontSize = FieldSize + 1,
+        FontWeight = FontWeight.Bold,
         Margin = new Avalonia.Thickness(0, 6, 0, 0),
         Foreground = surface.GetBrush("SidebarForegroundBrush")
     };
@@ -158,7 +234,7 @@ public sealed class SheetService(IShellSurface surface)
         var box = new TextBox
         {
             Text = value,
-            FontSize = 12,
+            FontSize = FieldSize,
             MinHeight = 30,
             // 0.10.6-dev 修「弹层标题被顶掉」：单行字段粘贴多行文本时，Avalonia 仍会
             // 按 \n 渲染成多行，无上限的期望高度会把弹层标题 / 底部按钮挤出可视区。
@@ -201,9 +277,9 @@ public sealed class SheetService(IShellSurface surface)
     {
         var check = new CheckBox
         {
-            Content = label,
+            Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
             IsChecked = value,
-            FontSize = 11,
+            FontSize = FieldSize,
             Margin = new Avalonia.Thickness(0, 4, 0, 0)
         };
 
@@ -220,7 +296,7 @@ public sealed class SheetService(IShellSurface surface)
                 Content = text,
                 Height = 34,
                 MinHeight = 0,
-                FontSize = 12,
+                FontSize = FieldSize,
                 HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Left,
                 Padding = new Avalonia.Thickness(10, 0),

@@ -35,6 +35,18 @@ public interface ICard
     /// <summary>卡片内容视图（UserControl 实例）。</summary>
     Control Content { get; }
 
+    /// <summary>
+    /// 是否从卡片菜单里隐藏（0.11.0.0-dev.1）。默认 false。
+    /// PockAi 问答用它在不满足启用条件时彻底隐身；传统 AI 卡用它给 PockAi 让位。
+    /// </summary>
+    bool IsHidden => false;
+
+    /// <summary>
+    /// 卡片锁定（不可选）时状态栏显示的提示。空 = 用默认的「请在主设置内开启」（0.11.0.0-dev.1）。
+    /// 下拉框的锁形图标沿用 <see cref="IsEnabled"/>。
+    /// </summary>
+    string? LockedHint => null;
+
     /// <summary>切换到这张卡片时调用（重建列表、刷新数据、显示欢迎语等）。</summary>
     void OnActivated();
 

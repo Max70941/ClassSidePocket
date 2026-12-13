@@ -2,7 +2,7 @@
 
 > ClassIsland 的桌面「口袋」——一块可以随手拖动、收起、换卡的小面板。
 
-**版本** 0.10.10.0 · **插件 ID** `ClassSidePocket` · **适配** ClassIsland 2.1.0+（PluginSdk 2.1.0） · **许可** [GPL-3.0](LICENSE) · [更新日志](CHANGELOG.md)
+**版本** 0.11.0.3-dev1（开发版，未发布） · **插件 ID** `ClassSidePocket` · **适配** ClassIsland 2.1.0+（PluginSdk 2.1.0） · **许可** [GPL-3.0](LICENSE) · [更新日志](CHANGELOG.md)
 
 由 0.9.x 时代的 ClassIsland.Sidebar 整体重构而来：配置自动迁移、旧目录保留、首启无缝导入。
 
@@ -33,7 +33,7 @@
 | **时间** | 时：分：秒、日期星期、天气（实时同步 ClassIsland 档案） |
 | **快捷方式** | 文件 / 文件夹 / 程序 / 网址磁贴，一键打开 |
 | **控制面板** | ClassIsland 功能入口（课表、档案、设置……），可自定义入口列表；检测到 AIIsland 2.0.0.0+ 时自动补「AIIsland 助手」「AIIsland 设置」两个入口 |
-| **AI 问答** | 三种数据来源互不干扰：**自定义 API**（OpenAI Chat Completions 兼容）/ **跟随 AIIsland 配置**（实时读 `aisettings.json`，对方换 Key 自动跟上）/ **直连 AIIsland 公开 API**（1.9.0.0+，Key 与模型由 AIIsland 管理；2.0.0.0+ 预留思考过程与 Agent 交互）。启动时只读检测 AIIsland 安装状态与版本（可关）；token 限额；PIN 解锁保护；回复支持 Markdown 渲染（加粗 / 斜体 / 行内代码 / 列表 / 代码块，可在设置里开关） |
+| **AI 问答** | 三种数据来源互不干扰：**自定义 API**（OpenAI Chat Completions 兼容）/ **跟随 AIIsland 配置**（实时读 `aisettings.json`，对方换 Key 自动跟上）/ **直连 AIIsland 公开 API**（1.9.0.0+，Key 与模型由 AIIsland 管理；2.0.0.0+ 预留思考过程与 Agent 交互；0.11.0.2 起 PockAi 可把任务 / 文件 / 截图投递给岛上助手执行；0.11.0.3 起普通问答支持信息不足时的选项追问）。启动时只读检测 AIIsland 安装状态与版本（可关）；token 限额；PIN 解锁保护；回复支持 Markdown 渲染（加粗 / 斜体 / 行内代码 / 列表 / 代码块，可在设置里开关）。AIIsland 2.0.0.0+ 用户可在设置里启用隐藏形态 **PockAi 问答**（详见版本迭代 0.11.0.0-dev.1） |
 | **通知事项** | 事件清单 + 发送到 ClassIsland 提醒；支持**每节课下课循环提醒**——每条通知可三选一：直到第 N 节课（0 = 全天）/ 在 N 节课后结束 / 直到某时刻前，并可勾选「明天仍然提醒」 |
 | **课表** | 当天完整课表：当前节强调色高亮 + 行内实时进度条、课间行独立倒计时、可隐藏已结束节次、放学后按设置切到明天课表 |
 
@@ -72,6 +72,10 @@
 <img src="docs/screenshots/tray-menu.png" width="560"/>
 
 ### 窗口与交互
+
+桌面卡片使用圆角窗口，优先由 Windows 合成器模糊背景。可在主设置的「外观」中选择白色或黑色主题、启用磨砂玻璃并调整底色透明程度。系统不支持桌面模糊时使用纯色背景。教室大屏可以开启「高分辨率适配」，也可以在「字体和字号」中单独调整基准字号。
+
+从标题栏切换卡片时，新卡片会淡入。卡包模式支持左右滑动。卡片内的设置面板打开时上浮，点击取消、遮罩或按 Esc 可收起面板。
 
 - **自由拖动**：手动 Pointer 拖动（鼠标 / 触摸通用），边缘吸附、屏幕钳制，右缘保持不漂移
 - **收起 / 展开**：一键缩成小方块，双击快速展开；收起与展开的位置分别记忆
@@ -141,7 +145,8 @@ ClassSidePocket/
 │   └── Settings/
 │       ├── PocketMainSettingsPage    主设置（呈现模式 / 外观 / 窗口 / 字体 / 卡片开关）
 │       └── PocketCardsSettingsPage   卡片设置（通用 / 通知与提醒 / AI 问答 / 课表 四标签）
-├── verification/pockettest/     无头逻辑回归测试（纯逻辑层，57 例；随源码包发布）
+├── verification/pockettest/     逻辑回归测试
+├── verification/headless/       Avalonia 无头渲染和桌面卡片交互测试
 ├── package.sh                   一键构建并打包 .cipx（含 XAML 编译产物闸门）
 └── icon.png                     插件图标（磨砂玻璃口袋）
 ```
@@ -179,7 +184,7 @@ ClassSidePocket/
 ## 构建与打包
 
 ```bash
-dotnet build -c Release      # 基线：0 警告 0 错误
+dotnet build -c Release
 bash package.sh              # 双产物：ClassSidePocket.cipx（仅程序）+ ClassSidePocket-<版本>-source.zip（完整源码）
 ```
 
@@ -188,6 +193,9 @@ bash package.sh              # 双产物：ClassSidePocket.cipx（仅程序）+ 
 ```bash
 dotnet build verification/pockettest/pockettest.csproj -c Release
 dotnet verification/pockettest/bin/Release/net8.0/pockettest.dll
+dotnet build verification/headless/headless.csproj -c Release
+dotnet verification/headless/bin/Release/net8.0/pockheadless.dll verification/headless/bin/preview
+dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --sample
 ```
 
 ---
@@ -196,6 +204,10 @@ dotnet verification/pockettest/bin/Release/net8.0/pockettest.dll
 
 | 版本 | 要点 |
 |---|---|
+| **0.11.0.3-dev1**（开发版，未发布） | **PockAi AskUser（澄清型）**：信息不足时模型输出 `<ask>` 块，PockAi 剥离协议后渲染成选项覆盖层（问题 + 最多 4 项 + 一句「选完后」说明），点选把「原请求 + 提问 + 选择」拼成自包含续接消息继续对话；原始 JSON 不进 UI；流式半截块、坏 JSON、无选项、大小写、思考干扰均已容错；设置可关。Agent 模式仍无 AskUser（增强层无该接口），审批只能去岛上确认 |
+| **0.11.0.2-dev1**（开发版，未发布） | **PockAi Agent 任务**：输入框左侧新增机器人按钮（设置可关、默认开），点按切换「任务交给岛上助手执行」——走增强接口 `RunAgentAsync`，工具 / 工作区 / MCP 沿用岛上助手配置；**文件按绝对路径投递**（最多 5 个，文本 / 代码 / PDF / Office / 图片），截屏走 `Screenshots` 通道；进度事件实时渲染（思考增量、回答快照、工具行按 `ToolCallId` 配对）；**审批引导**按 `ApprovalSource` 分流（`ApiDialog` → 「知道了」，`Assistant` → 「去岛上助手确认」）；Agent 保存的文件在气泡内可点击打开；失败状态翻译成可读提示（Busy / NotConfigured / AuthorizationDenied 等）。依赖 AIIsland 2.1.0-alpha.10+ 增强接口，缺接口时明确提示、普通问答不受影响 |
+| **0.11.0.1-dev1**（开发版，未发布） | **PockAi 语音输入**：输入框左侧麦克风按钮（Mic 图标，设置可关）点一下开始录音、再点停止，CSP 用 Win32 waveIn 采集 16 kHz / 16 位 / 单声道 PCM（60 秒自动截停），封成 WAV 后交给 AIIsland 增强接口 `RecognizeSpeechAsync` 本地转写（复用其 SenseVoice/Whisper 模型、无需 API Key），文字落进输入框待确认；录音中按钮变红 + 状态行计时，转写进度与「等待 AIIsland 授权」实时显示。增强接口是 internal，走运行时反射接入（类型 + `GetService(Type)` + 泛型委托工厂），缺接口时明确提示需 AIIsland 2.1.0-alpha.10+；切卡 / 关窗自动放弃录音 |
+| **0.11.0.0-dev.1**（开发版，未发布） | **PockAi 问答（隐藏卡）**：AIIsland 2.0.0.0+ 的深度联动形态——设置里打开开关且数据源为「直连 AIIsland 公开 API」后**替换**传统 AI 问答卡；仅版本 + 开关满足时菜单可见但锁定（提示切数据源），版本不足或未切换时菜单里只有传统卡；传统卡除去掉「尝鲜demo」角标外完全不变。新卡能力：**流式回答 + 思考过程折叠块 + 思考时间统计**（走 `ChatStreamAsync`，2.0.0.0 正式版无此方法时自动降级一次性问答）、**窗口按比例弹簧放大**（宽高 × 比例，默认 1.5 可调；内容淡出 → 窗口缩放 → 淡入，再点还原，**切卡自动还原**，放大态不写配置）、**AskUser / 审批覆盖层**（纯色面板 + 选项按钮 + 右上角忽略；接口层等 AIIsland 增强 API 公开后接入）、**拖文件上传**（磨砂遮罩「松手即可上传」，文本直读入输入框、图片作附件）、**截屏识别**；**语音输入**（0.11.0.1 起：麦克风图标点按录音 → AIIsland 本地转写 → 文字落进输入框）。AI 设置表单抽到共享层（两卡共用），新增「PockAi 问答」设置小节 |
 | **0.10.10.0** | **AIIsland 三轨接入**：AI 数据来源三选一——自定义 API / 跟随 `aisettings.json` / 直连 `IAIIslandApi`，界面上双入口（插件设置页 + AI 卡片）同步。启动时只读检测 AIIsland 安装状态与版本（可关、有「重新读取」），1.9.0.0+ 走基础问答，2.0.0.0+ 标记深层接口已预留（思考过程 / Agent 交互留待 AI 卡重做）；检测到 2.0+ 时，**控制面板最前列自动补「AIIsland 助手」「AIIsland 设置」两个入口**（助手 = 反射 `IslandAssistantWindow.Open()`，失败则模拟它的全局快捷键；仅 2.0.0.0+ 开放，卸载后入口自动移除）。顺手修：PocketBus 订阅未退订、AI 失败诊断粒度、请求超时被误报为「已停止」。时间卡更名「主页」（只改字） |
 | **0.10.9.1** | **修触摸键盘弹出后整页内容上移、窗口底部只剩磨砂的残留错位**：根因是 ClassIsland 2.1.0 的全局 `OSKIntegration` 会给所有 TopLevel 窗口套内容级 `TranslateTransform` 做键盘避让，而其收起还原被「焦点必须是 TextBox」的前置检查拦截——焦点一跑平移就残留。新增 `OskShiftGuard` 挂到主窗 / OOBE / 窗口设置三窗：`RenderTransform` 任何非空写入即时清零 + InputPane 关闭兜底清理；CSP 自身动画均在子元素上，不受影响 |
 | **0.10.9.0** | **根治「跟随主界面」从未生效**（CI 2.x 隐藏主界面不 Hide 窗口、只藏内容根，旧实现只看窗口恒判可见）+ **层级新增「跟随主窗口」并设为默认**（镜像宿主层级设置，上课不再一直顶层）+ 置底判定重做（下方有外来普通窗口才算被顶起，研究 ATI 思路）与竞争让步 + 显示策略升级「自定义」：上课行为三选一（保持显示 / 自动隐藏 / **收到屏幕右缘**——6px 把手悬停拉回、离开再收）+ 「显示/隐藏主界面」改走宿主正规开关路径。测试 57 → 73 |

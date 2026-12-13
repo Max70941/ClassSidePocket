@@ -13,7 +13,7 @@ public class TypographySettings
     /// <summary>
     /// 基准字号（DIP）。窗口里大部分文字按这个字号缩放。
     /// </summary>
-    public double FontSize { get; set; } = 13;
+    public double FontSize { get; set; } = 14;
 }
 
 /// <summary>

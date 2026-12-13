@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -32,7 +31,6 @@ public partial class PocketWindow
     private readonly DragPositionPacer _pacer = new(TimeSpan.FromMilliseconds(8));
     private bool _dragVisualActive; // 真的在拖（超阈值）：磨砂已降级、归位计时器已停
     private bool _frameQueued;      // 已向渲染循环排了帧回调，防重复排队
-    private IReadOnlyList<WindowTransparencyLevel>? _savedTransparencyHint;
     private PixelRect _dragArea;    // 拖动中的钳制区缓存（跨屏才重查，不反复敲 Win32）
 
     /// <summary>收起后小方块的边长（DIP），可在设置里改。</summary>
@@ -251,7 +249,7 @@ public partial class PocketWindow
     /// </summary>
     /// <remarks>
     /// ① acrylic 磨砂的重采样跟不上逐事件的位置提交，背景错位抖动——拖动期间
-    /// 降到纯透明，松手恢复（按下不动 / 单击不切换，避免无谓的窗口属性重设）；
+    /// 临时使用无模糊底色，松手恢复（按下不动 / 单击不切换，避免无谓的窗口属性重设）；
     /// ② 归位计时器不停的话，拖动中慢下来 250ms 就会被磁吸拉到右缘，
     /// 继续拖又按屏幕基准跳回——就是「停一下就跳」。
     /// </remarks>
@@ -262,8 +260,7 @@ public partial class PocketWindow
         _settleTimer.Stop();
         _dragArea = _position.GetWorkingArea();
 
-        _savedTransparencyHint = TransparencyLevelHint;
-        TransparencyLevelHint = new[] { WindowTransparencyLevel.Transparent };
+        ApplyBackdrop();
     }
 
     /// <summary>拖动收尾：提交最后的 pending、恢复磨砂、补一次层级校正（拖动中被抑制）。</summary>
@@ -277,11 +274,7 @@ public partial class PocketWindow
         _dragVisualActive = false;
         FlushPendingPosition();
 
-        if (_savedTransparencyHint is not null)
-        {
-            TransparencyLevelHint = _savedTransparencyHint;
-            _savedTransparencyHint = null;
-        }
+        ApplyBackdrop();
 
         _layer.Reassert();
     }
@@ -369,6 +362,7 @@ public partial class PocketWindow
         }
 
         _collapsed = collapsed;
+        ResetCardTransition();
 
         // 收边态下切换收起 / 展开：尺寸变了，把手位要重算（0.10.9-dev）
         if (_position.IsDocked)
@@ -380,6 +374,7 @@ public partial class PocketWindow
         if (!collapsed)
         {
             ApplySizeForCurrentMode();
+            PlayCardTransition();
         }
 
         if (save)
@@ -433,7 +428,7 @@ public partial class PocketWindow
         var glyph = Math.Clamp(CollapsedSize * 0.34, 12, 40);
         CollapsedGlyph.Width = glyph;
         CollapsedGlyph.Height = glyph;
-        CollapsedGlyph.CornerRadius = new CornerRadius(glyph * 0.28);
+        ApplyBackdrop();
     }
 
     /// <summary>

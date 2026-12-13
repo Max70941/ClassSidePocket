@@ -105,6 +105,61 @@ public class AiConfig
     /// 解锁后多少分钟内有效，到点自动重新上锁。0 表示本次运行内一直有效。
     /// </summary>
     public int UnlockMinutes { get; set; } = 10;
+
+    /// <summary>
+    /// PockAi 问答的设置（0.11.0.0-dev.1）：隐藏卡的开关、放大比例、输入区按钮开关。
+    /// </summary>
+    public PockAiSettings PockAi { get; set; } = new();
+}
+
+/// <summary>
+/// PockAi 问答（0.11.0.0-dev.1）：AIIsland 2.0+ 深度联动的第二种 AI 卡片形态。
+/// </summary>
+/// <remarks>
+/// 设计约束：这是「隐藏卡」——默认不存在于卡片菜单。三个条件同时满足才会替换传统
+/// AI 问答卡：① AIIsland ≥ 2.0.0.0；② 下面的 <see cref="Enabled"/> 打开；
+/// ③ AI 数据源 = 直连 AIIsland 公开 API。仅满足 ①② 时菜单里可见但锁住（提示切数据源）。
+/// </remarks>
+public class PockAiSettings
+{
+    /// <summary>
+    /// 是否启用 PockAi 问答（设置里的切换开关）。默认关闭 = 菜单里只有传统 AI 问答卡。
+    /// AIIsland 版本低于 2.0.0.0 时该开关不可用。
+    /// </summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>
+    /// 放大比例：点卡片上的放大按钮时，窗口宽高各乘这个倍数。默认 1.5，允许 1.2 ~ 2.5。
+    /// </summary>
+    public double ExpandScale { get; set; } = 1.5;
+
+    /// <summary>
+    /// 输入框左侧显示「截屏识别」按钮（默认开）。
+    /// </summary>
+    public bool ShowScreenshotButton { get; set; } = true;
+
+    /// <summary>
+    /// 输入框左侧显示麦克风按钮（默认关：教室麦克风敏感，按需开启；0.11.0.1 起可用，需 AIIsland 2.1.0-alpha.10+）。
+    /// </summary>
+    public bool ShowVoiceButton { get; set; }
+
+    /// <summary>
+    /// 输入框左侧显示 Agent 按钮（0.11.0.2-dev1，默认开）：点按切换「任务交给岛上助手执行」模式。
+    /// 增强接口不可用（AIIsland &lt; 2.1.0-alpha.10）时点击会给出提示，不会被静默隐藏。
+    /// </summary>
+    public bool ShowAgentButton { get; set; } = true;
+
+    /// <summary>
+    /// 允许把文件拖进对话区上传（默认开）。
+    /// </summary>
+    public bool EnableDropFiles { get; set; } = true;
+
+    /// <summary>
+    /// 允许 PockAi 在信息不足时用选项追问（0.11.0.3-dev1，默认开）。
+    /// 只作用于普通问答：模型按约定输出 &lt;ask&gt; 块，卡片渲染成选项；
+    /// Agent 审批不受这个开关影响（它本来就只能去岛上确认）。
+    /// </summary>
+    public bool EnableAskUser { get; set; } = true;
 }
 
 /// <summary>

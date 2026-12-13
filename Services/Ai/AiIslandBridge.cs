@@ -61,6 +61,43 @@ public sealed record AiIslandStatus(
 }
 
 /// <summary>
+/// 一次语音识别的结果（0.11.0.1-dev.1）。成功时 <see cref="Text"/> 有值，失败时 <see cref="Error"/> 是可读原因。
+/// </summary>
+public sealed record AiSpeechResult(bool Success, string Text, string Error);
+
+/// <summary>
+/// 语音识别进度：模型准备 / 识别中 / 等待 AIIsland 授权。<see cref="Progress"/> 有值时为 0~1。
+/// </summary>
+public sealed record AiSpeechProgress(string Message, double? Progress, bool WaitingForAuthorization);
+
+/// <summary>
+/// 一次 Agent 进度事件（0.11.0.2-dev1）。<see cref="Kind"/> 与增强接口的
+/// <c>AIIslandAgentUpdateKind</c> 同名：AnswerSnapshot / ToolStarted / RuntimeSetup /
+/// WaitingForApproval / ApprovalResolved / ReasoningDelta / ToolFinished / ContextUpdate。
+/// </summary>
+public sealed record AiAgentUpdate(
+    string Kind,
+    string Text = "",
+    string? ToolName = null,
+    string? ToolCallId = null,
+    string? ToolTarget = null,
+    string? ToolOutcome = null,
+    string? ApprovalSource = null);
+
+/// <summary>
+/// 一次 Agent 任务的最终结果（0.11.0.2-dev1）。
+/// <see cref="Status"/> 与增强接口的 <c>AIIslandAgentStatus</c> 同名。
+/// </summary>
+public sealed record AiAgentReply(
+    bool Success,
+    string Status,
+    string Content,
+    string Reasoning,
+    string ToolLog,
+    IReadOnlyList<string> SavedFiles,
+    string Error);
+
+/// <summary>
 /// 与 AIIsland（qbw101/AIIsland）的只读探测与公开 API 调用桥（0.10.10.0）。
 /// </summary>
 /// <remarks>
@@ -86,6 +123,9 @@ public static class AiIslandBridge
 
     private const string ApiTypeName = "ClassIsland.AISmartClass.PublicApi.IAIIslandApi";
     private const string ChatOptionsTypeName = "ClassIsland.AISmartClass.PublicApi.AIIslandChatOptions";
+
+    /// <summary>增强接口（internal，运行时反射可及）：2.1.0-alpha.10 起注册。</summary>
+    private const string EnhancedApiTypeName = "ClassIsland.AISmartClass.EnhancedApi.IAIIslandEnhancedApi";
 
     /// <summary>AIIsland 设置页的 URI（ClassIsland 应用设置里的页面 ID）。</summary>
     public const string SettingsUri = "classisland://app/settings/aisettings.aisettingspage";
@@ -264,6 +304,579 @@ public static class AiIslandBridge
         }
 
         return content;
+    }
+
+    /// <summary>
+    /// 通过 AIIsland 公开 API 完成一次流式问答（0.11.0.0-dev.1）。
+    /// 方法不存在（2.0.0.0 正式版）时返回 null，由调用方降级为一次性问答。
+    /// </summary>
+    /// <param name="sink">(累计正文, 累计思考过程, 阶段状态)。在 AIIsland 的回调线程上执行，处理方自行切 UI 线程。</param>
+    public static async Task<AiReply?> TryChatStreamAsync(
+        string systemPrompt,
+        string userMessage,
+        Action<string, string, string> sink,
+        CancellationToken cancellationToken = default)
+    {
+        var apiType = FindApiType();
+        if (apiType is null || !TryGetApiService(out var service) || service is null)
+        {
+            return null;
+        }
+
+        var method = apiType.GetMethods().FirstOrDefault(m =>
+            m.Name == "ChatStreamAsync" &&
+            m.GetParameters().Length == 5 &&
+            m.GetParameters()[0].ParameterType == typeof(string) &&
+            m.GetParameters()[1].ParameterType == typeof(string));
+
+        if (method is null)
+        {
+            return null; // 2.0.0.0 正式版：没有流式接口
+        }
+
+        var updateParam = method.GetParameters()[2].ParameterType;
+        if (!updateParam.IsGenericType || updateParam.GetGenericTypeDefinition() != typeof(Action<>))
+        {
+            return null;
+        }
+
+        var callback = CreateStreamCallback(updateParam.GetGenericArguments()[0], sink);
+        if (callback is null)
+        {
+            return null;
+        }
+
+        object? taskObject;
+        try
+        {
+            taskObject = method.Invoke(service,
+                new object?[] { systemPrompt, userMessage, callback, null, cancellationToken });
+        }
+        catch (TargetInvocationException ex)
+        {
+            var inner = ex.InnerException ?? ex;
+            throw new InvalidOperationException($"调用 AIIsland 失败（{inner.GetType().Name}）：{inner.Message}", inner);
+        }
+
+        if (taskObject is not Task task)
+        {
+            return null;
+        }
+
+        await task.ConfigureAwait(true);
+
+        var result = task.GetType().GetProperty("Result")?.GetValue(task);
+        if (result is null)
+        {
+            throw new InvalidOperationException("AIIsland 没有返回问答结果。");
+        }
+
+        var resultType = result.GetType();
+        var success = resultType.GetProperty("Success")?.GetValue(result) is bool b && b;
+        var content = resultType.GetProperty("Content")?.GetValue(result) as string ?? "";
+        var reasoning = resultType.GetProperty("Reasoning")?.GetValue(result) as string ?? "";
+        var error = resultType.GetProperty("Error")?.GetValue(result) as string;
+
+        if (!success)
+        {
+            throw new InvalidOperationException(
+                string.IsNullOrWhiteSpace(error) ? "AIIsland 返回失败（没有附带原因）。" : $"AIIsland 返回失败：{error}");
+        }
+
+        var estimated = EstimateTokensStatic(systemPrompt) + EstimateTokensStatic(userMessage)
+                        + EstimateTokensStatic(content);
+        return new AiReply(content, estimated, reasoning);
+    }
+
+    /// <summary>
+    /// 通过 AIIsland 公开 API 做带图片的问答（0.11.0.0-dev.1）。
+    /// 方法不存在（2.0.0.0 正式版 / 旧版本）时返回 null。
+    /// </summary>
+    public static async Task<AiReply?> TryChatWithImageAsync(
+        string systemPrompt,
+        string userMessage,
+        byte[] imageData,
+        string? imageMimeType,
+        CancellationToken cancellationToken = default)
+    {
+        var apiType = FindApiType();
+        if (apiType is null || !TryGetApiService(out var service) || service is null)
+        {
+            return null;
+        }
+
+        var method = apiType.GetMethods().FirstOrDefault(m =>
+            m.Name == "ChatWithImageAsync" &&
+            m.GetParameters().Length >= 4 &&
+            m.GetParameters()[2].ParameterType == typeof(byte[]));
+
+        if (method is null)
+        {
+            return null;
+        }
+
+        // 参数顺序：system, user, imageData, imageMimeType, options, ct（可选参数按声明逐个补 null）
+        var parameters = method.GetParameters();
+        var args = new object?[parameters.Length];
+        args[0] = systemPrompt;
+        args[1] = userMessage;
+        args[2] = imageData;
+
+        if (parameters.Length > 3 && parameters[3].ParameterType == typeof(string))
+        {
+            args[3] = imageMimeType;
+        }
+
+        if (parameters.Length > 4)
+        {
+            args[4] = null; // options
+        }
+
+        if (parameters.Length > 5)
+        {
+            args[5] = cancellationToken;
+        }
+
+        object? taskObject;
+        try
+        {
+            taskObject = method.Invoke(service, args);
+        }
+        catch (TargetInvocationException ex)
+        {
+            var inner = ex.InnerException ?? ex;
+            throw new InvalidOperationException($"调用 AIIsland 失败（{inner.GetType().Name}）：{inner.Message}", inner);
+        }
+
+        if (taskObject is not Task task)
+        {
+            return null;
+        }
+
+        await task.ConfigureAwait(true);
+
+        var result = task.GetType().GetProperty("Result")?.GetValue(task);
+        if (result is null)
+        {
+            throw new InvalidOperationException("AIIsland 没有返回图片问答结果。");
+        }
+
+        var resultType = result.GetType();
+        var success = resultType.GetProperty("Success")?.GetValue(result) is bool b && b;
+        var content = resultType.GetProperty("Content")?.GetValue(result) as string ?? "";
+        var reasoning = resultType.GetProperty("Reasoning")?.GetValue(result) as string ?? "";
+        var error = resultType.GetProperty("Error")?.GetValue(result) as string;
+
+        if (!success)
+        {
+            throw new InvalidOperationException(
+                string.IsNullOrWhiteSpace(error) ? "AIIsland 返回失败（没有附带原因）。" : $"AIIsland 返回失败：{error}");
+        }
+
+        return new AiReply(content,
+            EstimateTokensStatic(systemPrompt) + EstimateTokensStatic(userMessage) + EstimateTokensStatic(content),
+            reasoning);
+    }
+
+    /// <summary>
+    /// 读取 AIIsland 的「当前模型是否支持图片」。属性不存在或读取失败返回 false。
+    /// </summary>
+    public static bool TryGetVisionSupport(out bool supported)
+    {
+        supported = false;
+        try
+        {
+            var apiType = FindApiType();
+            if (apiType is null || !TryGetApiService(out var service) || service is null)
+            {
+                return false;
+            }
+
+            var property = apiType.GetProperty("SupportsVision");
+            if (property?.GetValue(service) is not bool value)
+            {
+                return false;
+            }
+
+            supported = value;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// AIIsland 增强接口（EnhancedApi）是否可用（0.11.0.1-dev.1）。
+    /// 它目前是 internal：编译期引用不到，但运行时反射拿类型 + 服务实例完全可行。
+    /// </summary>
+    public static bool EnhancedApiAvailable
+    {
+        get
+        {
+            try
+            {
+                var apiType = FindType(EnhancedApiTypeName);
+                return apiType is not null && TryGetService(apiType, out _);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 调 AIIsland 增强接口的本地语音转写（0.11.0.1-dev.1）。
+    /// 输入必须是 16 kHz / 16 位 / 单声道 PCM WAV（<see cref="WavRecorder"/> 产出即合规）。
+    /// </summary>
+    /// <remarks>
+    /// 走反射的原因：<c>IAIIslandEnhancedApi</c> 在 alpha.12 里是 internal，CSP 的 assembly
+    /// 不在对方的 InternalsVisibleTo 列表里。反射路径与 demo 的取法一致：
+    /// <c>assembly.GetType(...)</c> 拿契约类型 → <c>IServiceProvider.GetService(Type)</c> 拿实例
+    /// → 反射调方法。进度回调是 <c>Action&lt;AIIslandSpeechProgress&gt;</c>（泛型参数同样是内部类型），
+    /// 用泛型工厂在运行时构造。
+    /// </remarks>
+    public static async Task<AiSpeechResult> RecognizeSpeechAsync(
+        byte[] wavAudio,
+        Action<AiSpeechProgress>? onProgress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var apiType = FindType(EnhancedApiTypeName)
+            ?? throw new InvalidOperationException(
+                "AIIsland 增强接口未找到：需要安装 2.1.0-alpha.10 及以上（含 EnhancedApi）的 AIIsland。");
+
+        if (!TryGetService(apiType, out var service) || service is null)
+        {
+            throw new InvalidOperationException(
+                "AIIsland 增强接口服务未就绪：请确认 AIIsland 已启用，然后重启 ClassIsland 再试。");
+        }
+
+        var method = apiType.GetMethod("RecognizeSpeechAsync");
+        if (method is null)
+        {
+            throw new InvalidOperationException("AIIsland 增强接口版本不匹配（找不到 RecognizeSpeechAsync）。");
+        }
+
+        var parameters = method.GetParameters();
+        var args = new object?[parameters.Length];
+        args[0] = new ReadOnlyMemory<byte>(wavAudio); // 装箱结构体，反射按值传
+
+        if (parameters.Length > 1 && onProgress is not null)
+        {
+            var callbackType = parameters[1].ParameterType;
+            if (callbackType.IsGenericType && callbackType.GetGenericTypeDefinition() == typeof(Action<>))
+            {
+                args[1] = CreateSpeechProgressCallback(callbackType.GetGenericArguments()[0], onProgress);
+            }
+        }
+
+        if (parameters.Length > 2)
+        {
+            args[2] = cancellationToken;
+        }
+
+        object? taskObject;
+        try
+        {
+            taskObject = method.Invoke(service, args);
+        }
+        catch (TargetInvocationException ex)
+        {
+            var inner = ex.InnerException ?? ex;
+            throw new InvalidOperationException($"调用 AIIsland 语音识别失败（{inner.GetType().Name}）：{inner.Message}", inner);
+        }
+
+        if (taskObject is not Task task)
+        {
+            throw new InvalidOperationException("AIIsland 的语音识别接口返回了意外的结果类型。");
+        }
+
+        await task.ConfigureAwait(true);
+
+        var result = task.GetType().GetProperty("Result")?.GetValue(task)
+            ?? throw new InvalidOperationException("AIIsland 没有返回语音识别结果。");
+
+        var resultType = result.GetType();
+        // Status 是 internal enum：按名字比较，避免依赖枚举类型本身
+        var status = resultType.GetProperty("Status")?.GetValue(result)?.ToString() ?? "";
+        var text = resultType.GetProperty("Text")?.GetValue(result) as string ?? "";
+        var error = resultType.GetProperty("Error")?.GetValue(result) as string;
+
+        return string.Equals(status, "Completed", StringComparison.Ordinal)
+            ? new AiSpeechResult(true, text, "")
+            : new AiSpeechResult(false, "", string.IsNullOrWhiteSpace(error)
+                ? $"语音识别未完成（{status}）"
+                : error);
+    }
+
+    /// <summary>
+    /// 向岛上助手的当前会话提交一个 Agent 任务（0.11.0.2-dev1）。
+    /// 走增强接口 <c>RunAgentAsync(AIIslandAgentRequest, ...)</c>：可带本机文件绝对路径与 PNG 截图，
+    /// 任务在 AIIsland 侧执行（工具调用 / 工作区 / MCP 全沿用助手的配置）。
+    /// </summary>
+    /// <remarks>
+    /// 授权说明：Agent 执行敏感操作时要用户确认，但接口只提供 <c>WaitingForApproval</c> 通知
+    /// 与 <c>ApprovalSource</c>（ApiDialog / Assistant），<b>没有代答口</b>——同意 / 拒绝只能在
+    /// AIIsland 自己的弹框或岛上助手里完成，CSP 负责引导。
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">增强接口不可用 / 调用失败。</exception>
+    public static async Task<AiAgentReply> RunAgentAsync(
+        string prompt,
+        IReadOnlyList<string>? filePaths = null,
+        byte[]? pngScreenshot = null,
+        Action<AiAgentUpdate>? onUpdate = null,
+        CancellationToken cancellationToken = default)
+    {
+        var apiType = FindType(EnhancedApiTypeName)
+            ?? throw new InvalidOperationException(
+                "AIIsland 增强接口未找到：需要安装 2.1.0-alpha.10 及以上（含 EnhancedApi）的 AIIsland。");
+
+        if (!TryGetService(apiType, out var service) || service is null)
+        {
+            throw new InvalidOperationException(
+                "AIIsland 增强接口服务未就绪：请确认 AIIsland 已启用，然后重启 ClassIsland 再试。");
+        }
+
+        // 选「带 request 的重载」：纯文本任务也能用它（Prompt 一个字段就够），少维护一条调用路径
+        var method = apiType.GetMethods().FirstOrDefault(m =>
+            m.Name == "RunAgentAsync" &&
+            m.GetParameters().Length == 3 &&
+            m.GetParameters()[0].ParameterType.Name == "AIIslandAgentRequest");
+
+        if (method is null)
+        {
+            throw new InvalidOperationException("AIIsland 增强接口版本不匹配（找不到 RunAgentAsync）。");
+        }
+
+        var requestType = method.GetParameters()[0].ParameterType;
+        var request = Activator.CreateInstance(requestType, prompt)
+            ?? throw new InvalidOperationException("无法创建 AIIsland Agent 请求对象。");
+
+        if (filePaths is { Count: > 0 })
+        {
+            // FilePaths 是 IReadOnlyList<string>，List<string> 满足赋值
+            requestType.GetProperty("FilePaths")?.SetValue(request, filePaths.ToList());
+        }
+
+        if (pngScreenshot is not null)
+        {
+            // Screenshots 是 IReadOnlyList<ReadOnlyMemory<byte>>（元素类型是公共 BCL 类型，可直接构造）
+            requestType.GetProperty("Screenshots")?.SetValue(
+                request, new List<ReadOnlyMemory<byte>> { new(pngScreenshot) });
+        }
+
+        object? callback = null;
+        if (onUpdate is not null)
+        {
+            var callbackType = method.GetParameters()[1].ParameterType;
+            if (callbackType.IsGenericType && callbackType.GetGenericTypeDefinition() == typeof(Action<>))
+            {
+                callback = CreateAgentUpdateCallback(callbackType.GetGenericArguments()[0], onUpdate);
+            }
+        }
+
+        object? taskObject;
+        try
+        {
+            taskObject = method.Invoke(service, new[] { request, callback, cancellationToken });
+        }
+        catch (TargetInvocationException ex)
+        {
+            var inner = ex.InnerException ?? ex;
+            throw new InvalidOperationException($"调用 AIIsland Agent 失败（{inner.GetType().Name}）：{inner.Message}", inner);
+        }
+
+        if (taskObject is not Task task)
+        {
+            throw new InvalidOperationException("AIIsland 的 Agent 接口返回了意外的结果类型。");
+        }
+
+        await task.ConfigureAwait(true);
+
+        var result = task.GetType().GetProperty("Result")?.GetValue(task)
+            ?? throw new InvalidOperationException("AIIsland 没有返回 Agent 任务结果。");
+
+        var resultType = result.GetType();
+        // Status 是 internal enum：按名字比较，避免依赖枚举类型本身
+        var status = resultType.GetProperty("Status")?.GetValue(result)?.ToString() ?? "";
+        var content = resultType.GetProperty("Content")?.GetValue(result) as string ?? "";
+        var error = resultType.GetProperty("Error")?.GetValue(result) as string;
+        var reasoning = resultType.GetProperty("Reasoning")?.GetValue(result) as string ?? "";
+        var toolLog = resultType.GetProperty("ToolLog")?.GetValue(result) as string ?? "";
+        var savedFiles = (resultType.GetProperty("SavedFiles")?.GetValue(result) as IEnumerable<string>)?.ToArray()
+                         ?? Array.Empty<string>();
+
+        return new AiAgentReply(
+            string.Equals(status, "Completed", StringComparison.Ordinal),
+            status,
+            content,
+            reasoning,
+            toolLog,
+            savedFiles,
+            error ?? "");
+    }
+
+    /// <summary>
+    /// 把 Agent 的终态翻译成可读的一句话（0.11.0.2-dev1）。成功时返回空串。
+    /// </summary>
+    public static string ExplainAgentStatus(string status, string? error) => status switch
+    {
+        "Completed" => "",
+        "Incomplete" => string.IsNullOrWhiteSpace(error) ? "任务没跑完（可能被停止或上下文超限）。" : $"任务没跑完：{error}",
+        "InvalidPrompt" => "任务描述不合法（为空或超过 8 万字符）。",
+        "NotConfigured" => "AIIsland 还没配置 API Key，先到 AIIsland 设置里配好再试。",
+        "AuthorizationDenied" => "授权被拒绝，任务没有执行。",
+        "Busy" => "岛上助手正在执行别的任务，等它跑完再试。",
+        "Failed" => string.IsNullOrWhiteSpace(error) ? "执行失败（没有附带原因）。" : $"执行失败：{error}",
+        "Unavailable" => "AIIsland 的 Agent 接口当前不可用（版本或配置不满足）。",
+        _ => string.IsNullOrWhiteSpace(error) ? $"任务未完成（{status}）。" : $"任务未完成（{status}）：{error}"
+    };
+
+    /// <summary>
+    /// 为 <c>Action&lt;AIIslandAgentUpdate&gt;</c> 创建适配委托（与流式 / 语音同一套泛型工厂手法）。
+    /// </summary>
+    private static Delegate? CreateAgentUpdateCallback(Type updateType, Action<AiAgentUpdate> handler)
+    {
+        var factory = typeof(AiIslandBridge).GetMethod(
+            nameof(CreateAgentUpdateCallbackCore),
+            BindingFlags.NonPublic | BindingFlags.Static);
+        if (factory is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return factory.MakeGenericMethod(updateType).Invoke(null, new object[] { handler }) as Delegate;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static Action<T> CreateAgentUpdateCallbackCore<T>(Action<AiAgentUpdate> handler) where T : class
+    {
+        var type = typeof(T);
+        var kindProperty = type.GetProperty("Kind");
+        var textProperty = type.GetProperty("Text");
+        var toolNameProperty = type.GetProperty("ToolName");
+        var approvalSourceProperty = type.GetProperty("ApprovalSource");
+        var toolCallIdProperty = type.GetProperty("ToolCallId");
+        var toolTargetProperty = type.GetProperty("ToolTarget");
+        var toolOutcomeProperty = type.GetProperty("ToolOutcome");
+
+        return update => handler(new AiAgentUpdate(
+            kindProperty?.GetValue(update)?.ToString() ?? "",
+            textProperty?.GetValue(update) as string ?? "",
+            toolNameProperty?.GetValue(update) as string,
+            toolCallIdProperty?.GetValue(update)?.ToString(),
+            toolTargetProperty?.GetValue(update) as string,
+            toolOutcomeProperty?.GetValue(update)?.ToString(),
+            approvalSourceProperty?.GetValue(update)?.ToString()));
+    }
+
+    /// <summary>
+    /// 为 <c>Action&lt;AIIslandSpeechProgress&gt;</c> 创建适配委托（泛型参数在编译期不可见）。
+    /// </summary>
+    private static Delegate? CreateSpeechProgressCallback(Type progressType, Action<AiSpeechProgress> handler)
+    {
+        var factory = typeof(AiIslandBridge).GetMethod(
+            nameof(CreateSpeechProgressCallbackCore),
+            BindingFlags.NonPublic | BindingFlags.Static);
+        if (factory is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return factory.MakeGenericMethod(progressType).Invoke(null, new object[] { handler }) as Delegate;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static Action<T> CreateSpeechProgressCallbackCore<T>(Action<AiSpeechProgress> handler) where T : class
+    {
+        var type = typeof(T);
+        var messageProperty = type.GetProperty("Message");
+        var progressProperty = type.GetProperty("Progress");
+        var waitingProperty = type.GetProperty("IsWaitingForAuthorization");
+
+        return progress => handler(new AiSpeechProgress(
+            messageProperty?.GetValue(progress) as string ?? "",
+            progressProperty?.GetValue(progress) as double?,
+            waitingProperty?.GetValue(progress) as bool? ?? false));
+    }
+
+    /// <summary>
+    /// 为 <c>Action&lt;AIIslandStreamUpdate&gt;</c> 创建适配委托：类型在编译期不可见，
+    /// 用泛型辅助类在运行时按反射读三个增量字段（0.11.0.0-dev.1）。
+    /// </summary>
+    private static Delegate? CreateStreamCallback(Type updateType, Action<string, string, string> sink)
+    {
+        var factory = typeof(AiIslandBridge).GetMethod(
+            nameof(CreateStreamCallbackCore),
+            BindingFlags.NonPublic | BindingFlags.Static);
+        if (factory is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return factory.MakeGenericMethod(updateType).Invoke(null, new object[] { sink }) as Delegate;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static Action<T> CreateStreamCallbackCore<T>(Action<string, string, string> sink) where T : class
+    {
+        var type = typeof(T);
+        var contentProperty = type.GetProperty("ContentDelta");
+        var reasoningProperty = type.GetProperty("ReasoningDelta");
+        var statusProperty = type.GetProperty("Status");
+
+        return update => sink(
+            contentProperty?.GetValue(update) as string ?? "",
+            reasoningProperty?.GetValue(update) as string ?? "",
+            statusProperty?.GetValue(update) as string ?? "");
+    }
+
+    /// <summary>
+    /// token 粗估（与 <see cref="AiService.EstimateTokens"/> 同口径的本地副本，
+    /// 避免桥接层反向依赖服务层）。
+    /// </summary>
+    private static int EstimateTokensStatic(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return 0;
+        }
+
+        var wide = 0;
+        var narrow = 0;
+        foreach (var c in text)
+        {
+            if (c >= 0x2E80)
+            {
+                wide++;
+            }
+            else
+            {
+                narrow++;
+            }
+        }
+
+        return (int)Math.Ceiling(wide + narrow / 4.0);
     }
 
     /// <summary>
@@ -474,15 +1087,17 @@ public static class AiIslandBridge
     private static bool TryGetApiService(out object? service)
     {
         service = null;
+        var apiType = FindApiType();
+        return apiType is not null && TryGetService(apiType, out service);
+    }
+
+    /// <summary>按服务类型从宿主容器取实例（非泛型 GetService 重载，internal 契约类型同样适用）。</summary>
+    private static bool TryGetService(Type serviceType, out object? service)
+    {
+        service = null;
         try
         {
-            var apiType = FindApiType();
-            if (apiType is null)
-            {
-                return false;
-            }
-
-            service = IAppHost.Host?.Services.GetService(apiType);
+            service = IAppHost.Host?.Services.GetService(serviceType);
             return service is not null;
         }
         catch

@@ -36,4 +36,11 @@ public sealed class CardContext
 
     /// <summary>读窗口资源里的字号值（如 SidebarFontSmall）。</summary>
     public required Func<string, double> GetFontSize { get; init; }
+
+    /// <summary>
+    /// 请求把当前卡片放大 / 还原（0.11.0.0-dev.1，PockAi 问答的放大按钮用）。
+    /// 返回 false = 窗口拒绝了请求（例如这张卡当前不是激活卡）。
+    /// 窗口负责尺寸动画、切卡自动还原；卡片只维护自己的按钮状态。
+    /// </summary>
+    public Func<ICard, bool, bool>? RequestCardScale { get; init; }
 }

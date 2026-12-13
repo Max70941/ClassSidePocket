@@ -64,7 +64,7 @@ public partial class TimetableCard : UserControl, ICard
 
     Control ICard.Content => this;
 
-    public string? StatusHint => "课表来自 ClassIsland 档案";
+    public string? StatusHint => null;
 
     public void OnActivated()
     {
@@ -135,30 +135,24 @@ public partial class TimetableCard : UserControl, ICard
     {
         var scale = Math.Clamp(_ctx.Plugin.Settings.Timetable.FontScale, 0.7, 1.8);
         return new(
-            GetDouble("SidebarFontNormal", 14) * scale,
-            GetDouble("SidebarFontSmall", 12) * scale,
-            GetDouble("SidebarFontLarge", 24) * scale,
-            GetBrush("SidebarForegroundBrush", Color.Parse("#F2FFFFFF")),
-            GetBrush("SidebarSubtleBrush", Color.Parse("#9AFFFFFF")),
-            GetBrush("CardBrush", Color.Parse("#12FFFFFF")),
-            GetBrush("AccentBrush", Color.Parse("#FF4CC2FF")),
-            // 当前行高亮 = 强调色 × 40% Alpha（AdvancedTimeIsland 思路：不硬编码高亮色）
-            DeriveHighlight(GetBrush("AccentBrush", Color.Parse("#FF4CC2FF"))));
+            _ctx.GetFontSize("SidebarFontNormal") * scale,
+            _ctx.GetFontSize("SidebarFontSmall") * scale,
+            _ctx.GetFontSize("SidebarFontLarge") * scale,
+            _ctx.GetBrush("SidebarForegroundBrush"),
+            _ctx.GetBrush("SidebarSubtleBrush"),
+            _ctx.GetBrush("CardBrush"),
+            _ctx.GetBrush("AccentBrush"),
+            // 当前行高亮 = 强调色 × 14% Alpha（AdvancedTimeIsland 思路：不硬编码高亮色）
+            DeriveHighlight(_ctx.GetBrush("AccentBrush")));
     }
 
     private static IBrush DeriveHighlight(IBrush accent)
     {
         if (accent is ISolidColorBrush solid)
         {
-            return new SolidColorBrush(Color.FromArgb(0x66, solid.Color.R, solid.Color.G, solid.Color.B));
+            return new SolidColorBrush(Color.FromArgb(0x24, solid.Color.R, solid.Color.G, solid.Color.B));
         }
 
         return accent;
     }
-
-    private double GetDouble(string key, double fallback) =>
-        this.TryFindResource(key, out var value) && value is double d ? d : fallback;
-
-    private IBrush GetBrush(string key, Color fallback) =>
-        this.TryFindResource(key, out var value) && value is IBrush brush ? brush : new SolidColorBrush(fallback);
 }

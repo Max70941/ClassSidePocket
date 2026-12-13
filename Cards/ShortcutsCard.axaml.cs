@@ -29,6 +29,14 @@ public partial class ShortcutsCard : UserControl, ICard
     {
         _ctx = ctx;
         InitializeComponent();
+        ShortcutPanel.SizeChanged += (_, _) => UpdateColumns();
+    }
+
+    private void UpdateColumns()
+    {
+        // 给五个汉字和按钮内边距留出空间，字号放大时自动减少列数。
+        var width = Math.Max(72, Math.Ceiling(_ctx.GetFontSize("SidebarFontSmall") * 5) + 14);
+        ShortcutPanel.Columns = Math.Max(1, (int)(ShortcutPanel.Bounds.Width / width));
     }
 
     public string Id => "shortcuts";
@@ -74,9 +82,10 @@ public partial class ShortcutsCard : UserControl, ICard
         }
 
         ShortcutPanel.Children.Clear();
+        UpdateColumns();
 
         var shortcuts = _ctx.Plugin.Settings.Shortcuts;
-        FilesCountText.Text = shortcuts.Count == 0 ? "" : $"{shortcuts.Count} 个快捷方式";
+        FilesCountText.Text = shortcuts.Count == 0 ? "文件与应用" : $"共 {shortcuts.Count} 项";
         FilesEmptyHint.IsVisible = shortcuts.Count == 0;
         EditShortcutsButton.IsVisible = shortcuts.Count > 0;
         EditShortcutsButton.Content = _editShortcuts ? "完成" : "编辑";
@@ -97,8 +106,8 @@ public partial class ShortcutsCard : UserControl, ICard
 
         var icon = new Border
         {
-            Width = 36,
-            Height = 36,
+            Width = 38,
+            Height = 38,
             CornerRadius = new Avalonia.CornerRadius(10),
             // 有真实图标时不铺色块，直接显示图标本身
             Background = bitmap is null ? new SolidColorBrush(ColorFromName(item.Name)) : Brushes.Transparent,
@@ -107,7 +116,7 @@ public partial class ShortcutsCard : UserControl, ICard
                 ? new TextBlock
                 {
                     Text = initial,
-                    FontSize = 17,
+                    FontSize = 18,
                     FontWeight = FontWeight.SemiBold,
                     Foreground = Brushes.White,
                     HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
@@ -116,8 +125,8 @@ public partial class ShortcutsCard : UserControl, ICard
                 : new Image
                 {
                     Source = bitmap,
-                    Width = 32,
-                    Height = 32,
+                    Width = 36,
+                    Height = 36,
                     Stretch = Stretch.Uniform
                 }
         };
@@ -125,12 +134,13 @@ public partial class ShortcutsCard : UserControl, ICard
         var label = new TextBlock
         {
             Text = item.Name,
-            FontSize = 10,
-            MaxWidth = 60,
+            FontSize = _ctx.GetFontSize("SidebarFontSmall"),
+            MaxLines = 2,
+            TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
-            Margin = new Avalonia.Thickness(0, 4, 0, 0)
+            Margin = new Avalonia.Thickness(0, 8, 0, 0)
         };
 
         var content = new StackPanel { HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center };
