@@ -242,9 +242,13 @@ dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --sampl
 |---|---|---|---|
 | [AdvancedTimeIsland](https://github.com/inf2147483647/AdvancedTimeIsland) | inf2147483647 | GPL-3.0 | 悬浮窗拖动 / 层级控制 / 课表栏的设计思路（仅阅读思路，未复制任何代码） |
 | [ClassIsland](https://github.com/ClassIsland/ClassIsland) 官方与[插件 API 文档](https://docs.classisland.tech/) | HelloWRC 与 ClassIsland 团队 | 本体 GPL-3.0 / PluginSdk LGPL-3.0 | 插件 SDK、设置页体系、提醒系统接入方式 |
-| [AIIsland](https://github.com/qbw101/aiisland) | 仇博文（qbw101） | GPL-3.0 | AI 配置跟随（兼容读取其 aisettings.json）、公开 API 与增强接口（2.1.0-alpha.12 试验包）与 AI 功能形态参考 |
+| [AIIsland](https://github.com/qbw101/aiisland) | 仇博文（qbw101） | GPL-3.0 | AI 配置跟随（兼容读取其 aisettings.json）、公开 API 与增强接口、AI 功能形态参考 |
 
-> **特别鸣谢 [qbw101](https://github.com/qbw101)**：他提供的 AIIsland 2.1.0-alpha.12 试验包带来了公开层的流式 / 视觉接口与**增强层的语音识别 / Agent 任务**，让思考过程、语音输入和 Agent 任务成为可能；还亲自提交 [PR #1](https://github.com/Max70941/ClassSidePocket/pull/1) 完成**桌面卡片 UI 重构**（系统亚克力、切卡动画、月历切换、文字对比度修正、输入框换行），并逐条指出配色与交互问题。**API 的大力支持与协同修改，是 0.11.0.3 能以现在这个形态发布的直接原因。**
+> **特别鸣谢 [qbw101](https://github.com/qbw101)**
+>
+> - **API 支持**：流式、视觉、语音识别、Agent 任务等接口的大力支持，思考过程、语音输入与任务投递由此实现；
+> - **界面**：[PR #1](https://github.com/Max70941/ClassSidePocket/pull/1) 细修 PockAi 界面（白字跟随主题、输入框自动换行），重构整套桌面卡片 UI；
+> - **AiAgent 联动**：经增强接口，工具、工作区、审批真正接到岛上助手执行。
 
 > **许可边界声明**：上述 GPL 项目仅作思路阅读与格式兼容，本插件未复制其任何代码。本项目**主动选择**以 **GPL-3.0** 发布，与 ClassIsland 宿主生态保持一致；完整协议文本见仓库 [LICENSE](LICENSE) 文件。
 
