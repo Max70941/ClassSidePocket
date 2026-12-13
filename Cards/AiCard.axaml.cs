@@ -20,13 +20,12 @@ namespace ClassSidePocket.Cards;
 /// </summary>
 public partial class AiCard : UserControl, ICard
 {
-    private static readonly IBrush UserBubbleBrush = new SolidColorBrush(Color.Parse("#FF0067C0"));
-    private static readonly IBrush AiBubbleBrush = new SolidColorBrush(Color.Parse("#22808080"));
+    private IBrush UserBubbleBrush => _ctx.GetBrush("AccentBrush");
+    private IBrush AiBubbleBrush => _ctx.GetBrush("CardBrush");
 
     private readonly CardContext _ctx;
     private readonly List<(string Role, string Content)> _chatHistory = new();
     private bool _aiBusy;
-    private bool _welcomeShown;
 
     /// <summary>正在进行的请求，用来实现「停止」。</summary>
     private CancellationTokenSource? _aiCts;
@@ -55,7 +54,7 @@ public partial class AiCard : UserControl, ICard
     bool ICard.PreferCompact => false;
     Control ICard.Content => this;
 
-    public string? StatusHint => AiGuard.DescribeUsage(_ctx.Plugin.Settings);
+    public string? StatusHint => null;
 
     public void OnActivated()
     {
@@ -75,7 +74,7 @@ public partial class AiCard : UserControl, ICard
 
         UpdateAiStatus();
         UpdateAiLockState();
-        ShowWelcomeMessage();
+        ChatStart.Show(AiChatPanel, AiInputBox, AiChatScroll, "选择一个开头，或直接提问");
     }
 
     public void OnDeactivated()
@@ -104,25 +103,16 @@ public partial class AiCard : UserControl, ICard
     private void UpdateAiStatus()
     {
         var config = _ctx.Plugin.Settings.Ai;
-        var usage = AiGuard.DescribeUsage(_ctx.Plugin.Settings);
-
-        switch (config.EffectiveBackend)
+        var island = AiIslandBridge.Current;
+        UsageDetails.Text = AiGuard.DescribeUsage(_ctx.Plugin.Settings);
+        ConnectionDetails.Text = config.EffectiveBackend switch
         {
-            case AiBackend.FollowConfig:
-                AiStatusText.Text = $"跟随 AIIsland · {usage}";
-                return;
-
-            case AiBackend.AiIslandApi:
-                var island = AiIslandBridge.Current;
-                AiStatusText.Text = island.Usable
-                    ? $"AIIsland API · v{island.VersionText} · {usage}"
-                    : $"AIIsland 不可用 · {usage}";
-                return;
-        }
-
-        AiStatusText.Text = string.IsNullOrWhiteSpace(config.ApiKey)
-            ? "未配置 API Key"
-            : $"{config.Model} · {usage}";
+            AiBackend.FollowConfig => "跟随 AIIsland 配置",
+            AiBackend.AiIslandApi => island.Usable ? $"AIIsland · v{island.VersionText}" : "AIIsland 不可用",
+            _ => string.IsNullOrWhiteSpace(config.ApiKey) ? "请在问答设置中配置 API Key" : config.Model
+        };
+        if (!_aiBusy)
+            AiStatusText.Text = ConnectionDetails.Text;
     }
 
     private void ToggleAiConfig_OnClick(object? sender, RoutedEventArgs e) => OpenAiSettings();
@@ -138,9 +128,10 @@ public partial class AiCard : UserControl, ICard
         var config = _ctx.Plugin.Settings.Ai;
         var locked = AiGuard.AiNeedsUnlock(config) && !AiUnlockSession.IsUnlocked;
 
-        AiLockPanel.IsVisible = locked;
+        LockScroll.IsVisible = AiLockPanel.IsVisible = locked;
         AiChatScroll.IsVisible = !locked;
 
+        InputSection.IsVisible = !locked || _aiBusy;
         AiInputBox.IsEnabled = !locked;
         AiSendButton.IsVisible = !locked && !_aiBusy;
         AiStopButton.IsVisible = _aiBusy;
@@ -336,11 +327,6 @@ public partial class AiCard : UserControl, ICard
             _aiBusy = false;
             UpdateAiStatus();
             UpdateAiLockState();
-
-            if (_ctx.GetStatus() != "已停止生成")
-            {
-                _ctx.SetStatus(AiGuard.DescribeUsage(_ctx.Plugin.Settings));
-            }
         }
     }
 
@@ -363,11 +349,12 @@ public partial class AiCard : UserControl, ICard
 
     private void AppendMessage(string who, string text, bool isAi)
     {
-        _welcomeShown = true;
+        ChatStart.Dismiss(AiChatPanel);
 
         var textBlock = new TextBlock
         {
-            FontSize = 12,
+            FontSize = _ctx.GetFontSize("SidebarFontNormal"),
+            Foreground = _ctx.GetBrush("SidebarForegroundBrush"),
             TextWrapping = TextWrapping.Wrap
         };
         if (isAi && _ctx.Plugin.Settings.Ai.RenderMarkdown)
@@ -384,7 +371,7 @@ public partial class AiCard : UserControl, ICard
             textBlock.Text = text;
             if (!isAi)
             {
-                textBlock.Foreground = Brushes.White;
+                textBlock.Foreground = _ctx.GetBrush("OnAccentBrush");
             }
         }
 
@@ -392,8 +379,8 @@ public partial class AiCard : UserControl, ICard
         {
             Background = isAi ? AiBubbleBrush : UserBubbleBrush,
             CornerRadius = new Avalonia.CornerRadius(10),
-            Padding = new Avalonia.Thickness(9, 6, 9, 6),
-            MaxWidth = 230,
+            Padding = new Avalonia.Thickness(12, 9),
+            MaxWidth = 560,
             HorizontalAlignment = isAi ? HorizontalAlignment.Left : HorizontalAlignment.Right,
             Child = textBlock
         };
@@ -404,18 +391,7 @@ public partial class AiCard : UserControl, ICard
 
 
 
-    private void ShowWelcomeMessage()
-    {
-        if (_welcomeShown)
-        {
-            return;
-        }
 
-        _welcomeShown = true;
-        AppendMessage("AI",
-            "在「设置」里填接口和 Key，或者勾上跟随 AIIsland。还可以改提示词、限额、加 PIN。",
-            true);
-    }
 
     #endregion
 }

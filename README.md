@@ -73,6 +73,10 @@
 
 ### 窗口与交互
 
+桌面卡片使用圆角窗口，优先由 Windows 合成器模糊背景。可在主设置的「外观」中选择白色或黑色主题、启用磨砂玻璃并调整底色透明程度。系统不支持桌面模糊时使用纯色背景。教室大屏可以开启「高分辨率适配」，也可以在「字体和字号」中单独调整基准字号。
+
+从标题栏切换卡片时，新卡片会淡入。卡包模式支持左右滑动。卡片内的设置面板打开时上浮，点击取消、遮罩或按 Esc 可收起面板。
+
 - **自由拖动**：手动 Pointer 拖动（鼠标 / 触摸通用），边缘吸附、屏幕钳制，右缘保持不漂移
 - **收起 / 展开**：一键缩成小方块，双击快速展开；收起与展开的位置分别记忆
 - **层级**：跟随主窗口（默认，镜像 ClassIsland 的层级设置，上课不再一直顶层）/ 普通 / 置顶 / 置底四档；置底判定为「下方有外来普通窗口才压回」（研究 ATI 思路），配合 1.5s 节流与 10 秒 4 次竞争让步，不闪不抢
@@ -141,7 +145,8 @@ ClassSidePocket/
 │   └── Settings/
 │       ├── PocketMainSettingsPage    主设置（呈现模式 / 外观 / 窗口 / 字体 / 卡片开关）
 │       └── PocketCardsSettingsPage   卡片设置（通用 / 通知与提醒 / AI 问答 / 课表 四标签）
-├── verification/pockettest/     无头逻辑回归测试（纯逻辑层，57 例；随源码包发布）
+├── verification/pockettest/     逻辑回归测试
+├── verification/headless/       Avalonia 无头渲染和桌面卡片交互测试
 ├── package.sh                   一键构建并打包 .cipx（含 XAML 编译产物闸门）
 └── icon.png                     插件图标（磨砂玻璃口袋）
 ```
@@ -179,7 +184,7 @@ ClassSidePocket/
 ## 构建与打包
 
 ```bash
-dotnet build -c Release      # 基线：0 警告 0 错误
+dotnet build -c Release
 bash package.sh              # 双产物：ClassSidePocket.cipx（仅程序）+ ClassSidePocket-<版本>-source.zip（完整源码）
 ```
 
@@ -188,6 +193,9 @@ bash package.sh              # 双产物：ClassSidePocket.cipx（仅程序）+ 
 ```bash
 dotnet build verification/pockettest/pockettest.csproj -c Release
 dotnet verification/pockettest/bin/Release/net8.0/pockettest.dll
+dotnet build verification/headless/headless.csproj -c Release
+dotnet verification/headless/bin/Release/net8.0/pockheadless.dll verification/headless/bin/preview
+dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --sample
 ```
 
 ---

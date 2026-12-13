@@ -22,6 +22,7 @@ public partial class PocketWindow
     private void InitTicker()
     {
         TickerText.RenderTransform = _tickerOffset;
+        RefreshTickerText();
     }
 
     /// <summary>
@@ -69,7 +70,7 @@ public partial class PocketWindow
             return;
         }
 
-        var width = TickerHost.Bounds.Width;
+        var width = TickerViewport.Bounds.Width;
         if (width <= 2 || string.IsNullOrEmpty(TickerText.Text))
         {
             return;

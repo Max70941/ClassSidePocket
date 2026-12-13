@@ -1,0 +1,75 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.ChatStart">
+    <UserControl.Styles>
+        <Style Selector="Button.suggestion">
+            <Setter Property="HorizontalAlignment" Value="Stretch" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="MinHeight" Value="42" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
+            <Setter Property="FontSize" Value="{DynamicResource SidebarFontNormal}" />
+        </Style>
+        <Style Selector="Button.suggestion:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+        </Style>
+        <Style Selector="Button.suggestion Path">
+            <Setter Property="Width" Value="18" />
+            <Setter Property="Height" Value="18" />
+            <Setter Property="Stroke" Value="{DynamicResource SidebarForegroundBrush}" />
+            <Setter Property="StrokeLineCap" Value="Round" />
+            <Setter Property="StrokeJoin" Value="Round" />
+            <Setter Property="StrokeThickness" Value="1.35" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style Selector="Button.suggestion Path.insert">
+            <Setter Property="Stroke" Value="{DynamicResource SidebarSubtleBrush}" />
+            <Setter Property="Data" Value="M4 4L14 14M5 14H14V5" />
+        </Style>
+        <Style Selector="Button.suggestion TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+    </UserControl.Styles>
+    <StackPanel MaxWidth="390" Margin="4,8">
+        <Viewbox Name="Spark" Width="44" Height="44" HorizontalAlignment="Center" Margin="0,0,0,10">
+            <Canvas Width="48" Height="48">
+                <Path Fill="{DynamicResource AccentBrush}" Data="M19 7C22 21 24 23 38 26C24 29 22 31 19 45C16 31 14 29 0 26C14 23 16 21 19 7Z" />
+                <Path Fill="{DynamicResource AccentBrush}" Opacity="0.65" Data="M36 0Q37 9 46 10Q37 11 36 20Q35 11 26 10Q35 9 36 0Z" />
+                <Path Fill="{DynamicResource AccentBrush}" Opacity="0.42" Data="M39 32Q40 38 46 39Q40 40 39 46Q38 40 32 39Q38 38 39 32Z" />
+            </Canvas>
+        </Viewbox>
+        <TextBlock Name="Greeting" Text="今天想学点什么？" FontSize="{DynamicResource SidebarFontGreeting}" FontWeight="Bold" TextAlignment="Center"
+                   Foreground="{DynamicResource SidebarForegroundBrush}" TextWrapping="Wrap" />
+        <TextBlock Name="Hint" Text="选择一个开头，或直接提问" Margin="0,6,0,19" TextAlignment="Center"
+                   TextWrapping="Wrap" Foreground="{DynamicResource SidebarSubtleBrush}" FontSize="{DynamicResource SidebarFontSmall}" />
+        <StackPanel Name="Suggestions">
+        <Button Name="Explain" Classes="suggestion" Tag="请用一个生活中的例子，帮我理解" Click="InsertPrompt">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Path Data="M6 12C6 10 3.5 10 3.5 6.5A5.5 5.5 0 0 1 14.5 6.5C14.5 10 12 10 12 12ZM7 14.5H11M8 17H10" />
+                <TextBlock Grid.Column="1" Text="讲解一个知识点" />
+                <Path Grid.Column="2" Classes="insert" />
+            </Grid>
+        </Button>
+        <Border Height="1" Margin="10,0" Background="{DynamicResource SidebarBorderBrush}" />
+        <Button Classes="suggestion" Tag="请把下面的课堂笔记整理成要点，并标出容易混淆的地方。&#10;" Click="InsertPrompt">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Path Data="M4 1.5H14Q16 1.5 16 4V14Q16 16.5 14 16.5H4Q2 16.5 2 14V4Q2 1.5 4 1.5ZM6 6H12M6 9H12M6 12H10" />
+                <TextBlock Grid.Column="1" Text="整理课堂笔记" />
+                <Path Grid.Column="2" Classes="insert" />
+            </Grid>
+        </Button>
+        <Border Height="1" Margin="10,0" Background="{DynamicResource SidebarBorderBrush}" />
+        <Button Classes="suggestion" Tag="请围绕以下内容出三道练习题，等我作答后再讲解。&#10;" Click="InsertPrompt">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
+                <Path Data="M2 16L3 12L13 2Q14 1 15 2L16 3Q17 4 16 5L6 15ZM11 4L14 7M10 16H16" />
+                <TextBlock Grid.Column="1" Text="生成随堂练习" />
+                <Path Grid.Column="2" Classes="insert" />
+            </Grid>
+        </Button>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

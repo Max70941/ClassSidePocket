@@ -62,76 +62,79 @@ public static class AiSettingsSheet
         // 三轨数据源（自定义 API / 跟随 AIIsland 配置 / 直连 AIIsland 公开 API）
         var backendCombo = new ComboBox
         {
-            FontSize = 12,
+            FontSize = ctx.Sheets.FieldSize,
             MinHeight = 30,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            SelectedIndex = Math.Clamp((int)config.EffectiveBackend, 0, 2)
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        backendCombo.Items.Add(new ComboBoxItem { Content = "自定义 API（用下面填写的接口和 Key）" });
-        backendCombo.Items.Add(new ComboBoxItem { Content = "跟随 AIIsland 配置（实时读 aisettings.json）" });
+        backendCombo.Items.Add(new ComboBoxItem { Content = "自定义 API" });
+        backendCombo.Items.Add(new ComboBoxItem { Content = "跟随 AIIsland 配置" });
         // 未安装 / 版本过低时不可选
         var islandBackendItem = new ComboBoxItem
         {
-            Content = "直连 AIIsland 公开 API（需 1.9.0.0+）",
+            Content = "直连 AIIsland API",
             IsEnabled = AiIslandBridge.Current.Usable
         };
         backendCombo.Items.Add(islandBackendItem);
+        // 填充 Items 后再定位。空列表上设置 SelectedIndex 会被重置为 -1。
+        backendCombo.SelectedIndex = Math.Clamp((int)config.EffectiveBackend, 0, 2);
         body.Children.Add(backendCombo);
+        static string IslandStatus(AiIslandStatus snapshot) =>
+            snapshot.Usable ? $"AIIsland  v{snapshot.VersionText}" : snapshot.Summary;
 
         var islandStatusText = new TextBlock
         {
-            Text = $"AIIsland：{AiIslandBridge.Current.Summary}",
-            FontSize = 11,
-            Opacity = 0.75,
+            Text = IslandStatus(AiIslandBridge.Current),
+            FontSize = ctx.Sheets.FieldSize,
+            Foreground = ctx.GetBrush("SidebarSubtleBrush"),
             TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center
         };
 
-        // 2.0.0.0+ 的快捷入口：设置页真实可用；独立窗口等 AIIsland 开放外部唤起接口
-        var islandLinks = new StackPanel
+        // 2.0.0.0+ 的快捷入口随检测结果更新。
+        var islandLinks = new Grid
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            ColumnSpacing = 6,
             IsVisible = AiIslandBridge.Current.Level == AiIslandLevel.Deep
         };
 
         var refreshIslandButton = new Button
         {
             Content = "重新读取",
-            FontSize = 11,
-            Padding = new Avalonia.Thickness(8, 2)
+            FontSize = ctx.Sheets.FieldSize,
+            Padding = new Avalonia.Thickness(5, 4)
         };
         var pockAiSwitch = new CheckBox
         {
-            Content = "启用 PockAi 问答（替换传统 AI 问答卡）",
+            Content = "启用 PockAi 问答",
             IsChecked = config.PockAi.Enabled,
             IsEnabled = AiIslandBridge.Current.Level == AiIslandLevel.Deep,
-            FontSize = 11,
+            FontSize = ctx.Sheets.FieldSize,
             Margin = new Avalonia.Thickness(0, 2, 0, 0)
         };
         var pockAiHint = new TextBlock
         {
+            IsVisible = !pockAiSwitch.IsEnabled,
             Text = PockAiGate.VersionHint,
-            FontSize = 10,
-            Opacity = 0.65,
+            FontSize = ctx.Sheets.FieldSize - 1,
+            Foreground = ctx.GetBrush("SidebarSubtleBrush"),
             TextWrapping = TextWrapping.Wrap
         };
 
         refreshIslandButton.Click += (_, _) =>
         {
             var snapshot = AiIslandBridge.Refresh();
-            islandStatusText.Text = $"AIIsland：{snapshot.Summary}";
+            islandStatusText.Text = IslandStatus(snapshot);
             islandBackendItem.IsEnabled = snapshot.Usable;
-            islandBackendItem.Content = snapshot.Usable
-                ? "直连 AIIsland 公开 API（Key 由 AIIsland 管理）"
-                : $"直连 AIIsland 公开 API（不可用：{snapshot.Summary}）";
+
             islandLinks.IsVisible = snapshot.Level == AiIslandLevel.Deep;
             pockAiSwitch.IsEnabled = snapshot.Level == AiIslandLevel.Deep;
-            pockAiHint.Text = PockAiGate.VersionHint;
+            pockAiHint.IsVisible = !pockAiSwitch.IsEnabled;
             ctx.SetStatus(snapshot.Usable ? "已重新读取 AIIsland 信息" : snapshot.Summary);
         };
 
-        var islandRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var islandRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6 };
+        Grid.SetColumn(refreshIslandButton, 1);
         islandRow.Children.Add(islandStatusText);
         islandRow.Children.Add(refreshIslandButton);
         body.Children.Add(islandRow);
@@ -140,8 +143,8 @@ public static class AiSettingsSheet
         var openIslandSettingsButton = new Button
         {
             Content = "AIIsland 设置",
-            FontSize = 11,
-            Padding = new Avalonia.Thickness(8, 2)
+            FontSize = Math.Min(ctx.Sheets.FieldSize, 15),
+            Padding = new Avalonia.Thickness(5, 4)
         };
         openIslandSettingsButton.Click += (_, _) =>
         {
@@ -152,9 +155,9 @@ public static class AiSettingsSheet
         };
         var openIslandWindowButton = new Button
         {
-            Content = "独立窗口 / 岛上组件",
-            FontSize = 11,
-            Padding = new Avalonia.Thickness(8, 2)
+            Content = "打开助手",
+            FontSize = ctx.Sheets.FieldSize,
+            Padding = new Avalonia.Thickness(5, 4)
         };
         openIslandWindowButton.Click += (_, _) =>
         {
@@ -163,43 +166,50 @@ public static class AiSettingsSheet
                 ? "已打开 AIIsland 助手"
                 : "打不开 AIIsland 助手：未安装 / 未启用 / 版本过低");
         };
+        Grid.SetColumn(openIslandWindowButton, 1);
+        openIslandSettingsButton.HorizontalAlignment = openIslandWindowButton.HorizontalAlignment = HorizontalAlignment.Stretch;
+        openIslandSettingsButton.HorizontalContentAlignment = openIslandWindowButton.HorizontalContentAlignment = HorizontalAlignment.Center;
         islandLinks.Children.Add(openIslandSettingsButton);
         islandLinks.Children.Add(openIslandWindowButton);
         body.Children.Add(islandLinks);
 
-        // 彩蛋：只对 AIIsland 2.0.0.0+ 用户公示
-        body.Children.Add(new TextBlock
-        {
-            Text = "彩蛋：虚拟形象 PockAi 正在设计中，敬请期待。",
-            FontSize = 11,
-            Opacity = 0.55,
-            TextWrapping = TextWrapping.Wrap,
-            IsVisible = AiIslandBridge.Current.Level == AiIslandLevel.Deep
-        });
-
         var (detectIslandField, getDetectIsland) = ctx.Sheets.CheckField(
-            "启动时检测 AIIsland（只读版本号，不修改它任何设置）", config.DetectAiIslandOnStartup);
+            "启动时检测 AIIsland", config.DetectAiIslandOnStartup);
         body.Children.Add(detectIslandField);
-        body.Children.Add(ctx.Sheets.Hint(
-            "直连 API 由 AIIsland 管理 Key 与模型，按单轮问答调用（不带本卡历史）；下面填写的接口 / Key 只在「自定义 API」下生效，三种方式互不干扰。"));
+        var sourceHint = ctx.Sheets.Hint("");
+        body.Children.Add(sourceHint);
+        var custom = new StackPanel { Spacing = 6 };
+        body.Children.Add(custom);
+        void UpdateSource()
+        {
+            custom.IsVisible = backendCombo.SelectedIndex == 0;
+            sourceHint.Text = backendCombo.SelectedIndex switch
+            {
+                0 => "使用下面填写的接口和密钥。",
+                1 => "自动读取 AIIsland 的接口、密钥和模型。",
+                _ => "AIIsland 管理密钥和模型，仅发送本轮问题。"
+            };
+        }
+        backendCombo.SelectionChanged += (_, _) => UpdateSource();
+        UpdateSource();
 
         body.Children.Add(ctx.Sheets.Section("PockAi 问答"));
-        body.Children.Add(ctx.Sheets.Hint(
-            "PockAi 是 AIIsland 2.0+ 的深度联动界面（思考过程 / Agent 交互）。启用后需要把数据源切到「直连 AIIsland 公开 API」，卡片菜单里才会用它替换传统 AI 问答。"));
+        body.Children.Add(ctx.Sheets.Hint("启用后，直连模式会使用 PockAi 问答。"));
         body.Children.Add(pockAiSwitch);
         body.Children.Add(pockAiHint);
 
         var (scaleField, getScale) = ctx.Sheets.TextField(
-            "放大比例（点放大按钮时宽高各乘这个倍数，1.2 ~ 2.5）",
+            "窗口放大倍数（1.2 – 2.5）",
             config.PockAi.ExpandScale.ToString("0.##"),
             "1.5");
         var (screenshotField, getScreenshot) = ctx.Sheets.CheckField(
-            "输入框左侧显示「截屏识别」按钮", config.PockAi.ShowScreenshotButton);
+            "显示截屏识别按钮", config.PockAi.ShowScreenshotButton);
         var (voiceField, getVoice) = ctx.Sheets.CheckField(
-            "输入框左侧显示麦克风按钮（点按录音，AIIsland 2.1+ 本地转写）", config.PockAi.ShowVoiceButton);
+            "显示语音输入按钮（需 AIIsland 2.1+）", config.PockAi.ShowVoiceButton);
         var (agentField, getAgent) = ctx.Sheets.CheckField(
-            "输入框左侧显示 Agent 按钮（任务交给岛上助手执行，需 AIIsland 2.1.0-alpha.10+）",
+            "显示 Agent 按钮",
             config.PockAi.ShowAgentButton);
+        ToolTip.SetTip(agentField, "由岛上助手执行任务，需要 AIIsland 2.1.0-alpha.10 或更高版本。");
         var (dropField, getDrop) = ctx.Sheets.CheckField(
             "允许把文件拖进对话区上传", config.PockAi.EnableDropFiles);
         var (askField, getAsk) = ctx.Sheets.CheckField(
@@ -211,20 +221,19 @@ public static class AiSettingsSheet
         body.Children.Add(dropField);
         body.Children.Add(askField);
 
-        body.Children.Add(ctx.Sheets.Section("连接"));
         var (endpointField, getEndpoint) = ctx.Sheets.TextField("接口地址", config.Endpoint, "…/chat/completions");
         var (keyField, getKey) = ctx.Sheets.TextField("API Key", config.ApiKey, "", password: true);
         var (modelField, getModel) = ctx.Sheets.TextField("模型", config.Model, "deepseek-chat");
-        body.Children.Add(endpointField);
-        body.Children.Add(keyField);
-        body.Children.Add(modelField);
+        custom.Children.Add(endpointField);
+        custom.Children.Add(keyField);
+        custom.Children.Add(modelField);
 
         body.Children.Add(ctx.Sheets.Section("提示词"));
         body.Children.Add(ctx.Sheets.Hint("作为 system 消息发在对话最前面，控制 AI 的语气和范围。"));
         var promptBox = new TextBox
         {
             Text = config.SystemPrompt,
-            FontSize = 12,
+            FontSize = ctx.Sheets.FieldSize,
             MinHeight = 58,
             MaxHeight = 120,
             AcceptsReturn = true,
@@ -251,14 +260,14 @@ public static class AiSettingsSheet
 
         var modeCombo = new ComboBox
         {
-            FontSize = 12,
+            FontSize = ctx.Sheets.FieldSize,
             MinHeight = 30,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            SelectedIndex = (int)config.UnlockMode
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
-        modeCombo.Items.Add(new ComboBoxItem { Content = "无锁（切到就能用）" });
-        modeCombo.Items.Add(new ComboBoxItem { Content = "六位 PIN（与 AI 管理密码相同）" });
-        modeCombo.Items.Add(new ComboBoxItem { Content = "六位 PIN（单独设置）" });
+        modeCombo.Items.Add(new ComboBoxItem { Content = "无锁" });
+        modeCombo.Items.Add(new ComboBoxItem { Content = "使用 AI 管理密码" });
+        modeCombo.Items.Add(new ComboBoxItem { Content = "单独设置六位 PIN" });
+        modeCombo.SelectedIndex = (int)config.UnlockMode;
         body.Children.Add(modeCombo);
 
         var (pinField, getPin) = ctx.Sheets.TextField(
@@ -391,7 +400,7 @@ public static class AiSettingsSheet
             });
             ctx.Sheets.Close();
         }, "保存",
-            AiGuard.HasAdminPassword(ctx.Plugin.Settings) ? "清除 AI 管理密码" : null,
+            AiGuard.HasAdminPassword(ctx.Plugin.Settings) ? "清除密码" : null,
             () =>
             {
                 ctx.Plugin.Settings.AdminPasswordHash = "";

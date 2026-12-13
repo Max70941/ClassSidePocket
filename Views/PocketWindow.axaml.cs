@@ -87,6 +87,22 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         }
 
         InitializeComponent();
+        TitleBarGrid.SizeChanged += (_, e) =>
+        {
+            TitleIcon.IsVisible = e.NewSize.Width >= 190;
+            PageArrows.IsVisible = e.NewSize.Width >= 274;
+        };
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            if (!_ready) return;
+            ApplyThemePalette(_plugin.Settings.Appearance.Theme);
+            ApplyBackdrop();
+        };
+        StatusText.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == TextBlock.TextProperty)
+                StatusText.IsVisible = !string.IsNullOrWhiteSpace(StatusText.Text);
+        };
 
         // ---- 卡片注册：顺序即下拉框顺序，LegacyIndex 与 0.9.x 的 Mode 编号一致 ----
         var sheets = new SheetService(this);
@@ -172,6 +188,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         _warmupTimer.Tick += OnWarmupTimerTick;
         _clockTimer.Tick += OnClockTick;
         _animationTimer.Tick += OnAnimationTick;
+        _transitionTimer.Tick += (_, _) => AnimateCardTransition();
 
         // 0.10.9.1：豁免 ClassIsland 全局 OSK 避让——触摸键盘弹出/收起时
         // OSKIntegration 会平移 TopLevel 内容且可能在收起后残留（详见 OskShiftGuard）
@@ -216,6 +233,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     #region IShellSurface
 
     Grid IShellSurface.SheetHost => SheetHost;
+    Border IShellSurface.SheetCard => SheetCard;
+    ScrollViewer IShellSurface.SheetScroll => SheetScroll;
     TextBlock IShellSurface.SheetTitle => SheetTitle;
     StackPanel IShellSurface.SheetBody => SheetBody;
     Button IShellSurface.SheetOkButton => SheetOkButton;
@@ -228,8 +247,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// </summary>
     public IBrush GetBrush(string key)
     {
+        if (_cardBrushes.TryGetValue(key, out var cached))
+            return cached;
         if (this.TryGetResource(key, ActualThemeVariant, out var local) && local is IBrush localBrush)
         {
+            if (localBrush is ISolidColorBrush solid)
+                return _cardBrushes[key] = new SolidColorBrush(solid.Color);
             return localBrush;
         }
 
@@ -243,6 +266,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
 
         return Brushes.Gray;
     }
+
+    private readonly Dictionary<string, SolidColorBrush> _cardBrushes = new();
 
     public double GetFontSize(string key)
         => Resources.TryGetValue(key, out var value) && value is double d ? d : 12;
@@ -267,9 +292,65 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
 
     void IPresentationHost.OnCardShown(ICard card)
     {
+        var changed = _shownCardId != null && _shownCardId != card.Id;
+        _shownCardId = card.Id;
+        TitleTextBlock.Text = card.Title;
+        TitleIcon.Data = Geometry.Parse(card.Id switch
+        {
+            "panel" => "M2 5H5M10 5H18M2 15H10M15 15H18 M10 5A2.5 2.5 0 1 1 9.99 4.98 M15 15A2.5 2.5 0 1 1 14.99 14.98",
+            "shortcuts" => "M2 16V5Q2 3 4 3H8L10 5H16Q18 5 18 7V15Q18 17 16 17H4Q2 17 2 16ZM2 8H18",
+            "notices" => "M3 14L4.5 11V8A5.5 5.5 0 0 1 15.5 8V11L17 14Q17 15 16 15H4Q3 15 3 14ZM8 17Q10 19 12 17",
+            "timetable" => "M4 4H16Q18 4 18 6V16Q18 18 16 18H4Q2 18 2 16V6Q2 4 4 4ZM6 2V6M14 2V6M2 8H18M6 12H8M12 12H14",
+            "ai" or "pockai" => "M8 3Q9 10 15 11Q9 12 8 18Q7 12 1 11Q7 10 8 3ZM15 1V7M12 4H18",
+            _ => "M10 2A8 8 0 1 1 9.99 2M10 5V10L13 12"
+        });
         ApplySizeForCurrentMode();
         UpdateTickerVisibility();
         UpdateAnimationTimerState();
+        if (changed && !_collapsed && _presentationMode is NormalStackMode)
+            PlayCardTransition();
+    }
+
+    private string? _shownCardId;
+    private readonly Stopwatch _transitionClock = new();
+    private readonly DispatcherTimer _transitionTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
+    private readonly TranslateTransform _cardOffset = new();
+
+    // 只让新内容向上浮入，不复制旧卡片（旧卡可能含有已加锁的聊天内容）。
+    // 复用一个计时器，连续切换时从最后一次选择重新计算。
+    private void PlayCardTransition()
+    {
+        _transitionClock.Restart();
+        CardMotionLayer.RenderTransform = _cardOffset;
+        AnimateCardTransition();
+        _transitionTimer.Start();
+    }
+
+    private void AnimateCardTransition()
+    {
+        var elapsed = _transitionClock.Elapsed.TotalMilliseconds;
+        if (elapsed >= 200)
+        {
+            ResetCardTransition();
+            return;
+        }
+
+        ApplyCardTransitionFrame(elapsed / 200);
+    }
+
+    private void ApplyCardTransitionFrame(double fraction)
+    {
+        var progress = SwipeMotion.Ease(fraction);
+        _cardOffset.Y = 16 * (1 - progress);
+        CardMotionLayer.Opacity = 0.15 + 0.85 * progress;
+        TitleLeftHost.Opacity = 0.55 + 0.45 * progress;
+    }
+
+    private void ResetCardTransition()
+    {
+        _transitionTimer.Stop();
+        _transitionClock.Reset();
+        ApplyCardTransitionFrame(1);
     }
 
     #endregion
@@ -294,6 +375,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         _position.BeginStartupCorrection();
 
         _ready = true;
+        if (Application.Current?.PlatformSettings is { } platform)
+            platform.ColorValuesChanged += OnPlatformColorsChanged;
 
         AttachPresentationMode();
         _displayPolicy.Start();
@@ -349,6 +432,10 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
 
     protected override void OnClosed(EventArgs e)
     {
+        if (Application.Current?.PlatformSettings is { } platform)
+            platform.ColorValuesChanged -= OnPlatformColorsChanged;
+        Sheets.Reset();
+        ResetCardTransition();
         _clockTimer.Stop();
         _settleTimer.Stop();
         _animationTimer.Stop();
@@ -440,6 +527,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             return;
         }
 
+        ResetCardTransition();
+        _shownCardId = null;
         _presentationMode?.Detach();
         CardHost.Content = null;
         _presentationMode = null;
@@ -480,8 +569,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         MinWidth = compact ? 160 : 240;
         MinHeight = compact ? 120 : 260;
 
-        // 紧凑尺寸下标题和下拉框挤在一起，只保留下拉框
-        TitleLeftHost.IsVisible = !compact;
+        TitleBarGrid.Height = compact ? 36 : 44;
 
         // 本来就不是紧凑态、目标也不是紧凑态、上次也不是课表专用尺寸时什么都不做，
         // 避免打断用户刚拖出来的尺寸（此时还没写入配置）。
@@ -889,6 +977,13 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         {
             (_presentationMode as SwipeCardsMode)?.NavStep(direction);
         }
+    }
+
+    private void SheetHost_OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || e.Handled) return;
+        Sheets.Close();
+        e.Handled = true;
     }
 
     private void SheetOk_OnClick(object? sender, RoutedEventArgs e) => Sheets.Ok_OnClick();

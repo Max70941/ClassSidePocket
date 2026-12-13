@@ -39,9 +39,9 @@ namespace ClassSidePocket.Cards;
 /// </remarks>
 public partial class PockAiCard : UserControl, ICard
 {
-    private static readonly IBrush UserBubbleBrush = new SolidColorBrush(Color.Parse("#FF0067C0"));
-    private static readonly IBrush AiBubbleBrush = new SolidColorBrush(Color.Parse("#22808080"));
-    private static readonly IBrush ThinkBrush = new SolidColorBrush(Color.Parse("#14000000"));
+    private IBrush UserBubbleBrush => _ctx.GetBrush("AccentBrush");
+    private IBrush AiBubbleBrush => _ctx.GetBrush("CardBrush");
+    private IBrush ThinkBrush => _ctx.GetBrush("SidebarHoverBrush");
 
     /// <summary>拖入文本文件的大小上限（字节）：防止大文件把输入框 / 上下文撑爆。</summary>
     private const long MaxTextFileBytes = 256 * 1024;
@@ -60,7 +60,6 @@ public partial class PockAiCard : UserControl, ICard
     private readonly List<(string Role, string Content)> _chatHistory = new();
 
     private bool _busy;
-    private bool _welcomeShown;
     private bool _scaled;
 
     /// <summary>正在进行的请求，用来实现「停止」。</summary>
@@ -141,7 +140,7 @@ public partial class PockAiCard : UserControl, ICard
 
     Control ICard.Content => this;
 
-    public string? StatusHint => AiGuard.DescribeUsage(_ctx.Plugin.Settings);
+    public string? StatusHint => null;
 
     #region 生命周期
 
@@ -163,7 +162,8 @@ public partial class PockAiCard : UserControl, ICard
         UpdateAiStatus();
         UpdateAiLockState();
         UpdateToolVisibility();
-        ShowWelcomeMessage();
+        ChatStart.Show(AiChatPanel, AiInputBox, AiChatScroll, _ctx.Plugin.Settings.Ai.PockAi.EnableDropFiles
+            ? "输入问题，也可以拖入文件" : "选择一个开头，或直接提问");
     }
 
     public void OnDeactivated()
@@ -172,7 +172,7 @@ public partial class PockAiCard : UserControl, ICard
         if (_scaled)
         {
             _scaled = false;
-            ExpandButton.Content = "⤢";
+            UpdateExpandIcon();
         }
 
         // 切走卡片时放弃正在进行的录音（不转写）
@@ -206,10 +206,12 @@ public partial class PockAiCard : UserControl, ICard
 
     private void UpdateAiStatus()
     {
-        var config = _ctx.Plugin.Settings.Ai;
-        var usage = AiGuard.DescribeUsage(_ctx.Plugin.Settings);
         var island = AiIslandBridge.Current;
-        PockAiStatusText.Text = $"PockAi · {island.Summary} · {usage}";
+        ConnectionDetails.Text = $"AIIsland · {island.Summary}";
+        UsageDetails.Text = AiGuard.DescribeUsage(_ctx.Plugin.Settings);
+        if (!_busy && !_recording && !_transcribing)
+            PockAiStatusText.Text = island.Usable && island.Enabled && island.ServiceAvailable
+                ? "AIIsland" : "AIIsland 未连接";
     }
 
     /// <summary>按设置显示 / 隐藏输入框左侧的截屏、Agent、语音按钮。</summary>
@@ -247,8 +249,8 @@ public partial class PockAiCard : UserControl, ICard
         if (_agentMode)
         {
             AgentButton.Background = _ctx.GetBrush("AccentBrush");
-            AgentButton.Foreground = Brushes.White;
-            AgentIcon.Foreground = Brushes.White;   // PathIcon 不继承按钮前景色，单独设
+            AgentButton.Foreground = _ctx.GetBrush("OnAccentBrush");
+            AgentIcon.Foreground = _ctx.GetBrush("OnAccentBrush");   // PathIcon 不继承按钮前景色，单独设
             AiInputBox.Watermark = "交给 Agent 执行什么任务？";
             ToolTip.SetTip(AgentButton, "Agent 模式已开启（点按关闭）");
         }
@@ -288,7 +290,14 @@ public partial class PockAiCard : UserControl, ICard
         }
 
         _scaled = target;
-        ExpandButton.Content = _scaled ? "⤡" : "⤢";
+        UpdateExpandIcon();
+    }
+
+    private void UpdateExpandIcon()
+    {
+        ExpandIcon.Data = Geometry.Parse(_scaled
+            ? "M1 6H6V1M10 1V6H15M15 10H10V15M6 15V10H1"
+            : "M1 6V1H6M10 1H15V6M15 10V15H10M6 15H1V10");
         ToolTip.SetTip(ExpandButton, _scaled
             ? "还原窗口（切卡也会自动还原）"
             : "放大窗口（再点还原，切卡自动还原）");
@@ -307,9 +316,10 @@ public partial class PockAiCard : UserControl, ICard
         var config = _ctx.Plugin.Settings.Ai;
         var locked = AiGuard.AiNeedsUnlock(config) && !AiUnlockSession.IsUnlocked;
 
-        AiLockPanel.IsVisible = locked;
+        LockScroll.IsVisible = AiLockPanel.IsVisible = locked;
         AiChatScroll.IsVisible = !locked;
 
+        InputSection.IsVisible = !locked || _busy;
         AiInputBox.IsEnabled = !locked;
         AiSendButton.IsVisible = !locked && !_busy;
         AiStopButton.IsVisible = _busy;
@@ -446,7 +456,7 @@ public partial class PockAiCard : UserControl, ICard
 
             if (image is not null && _attachedImageMime != "image/png")
             {
-                _ctx.SetStatus("Agent 任务只支持 PNG 截图：请移除图片，或用「截」按钮重新截图");
+                _ctx.SetStatus("Agent 任务只支持 PNG 截图：请移除图片，或用截屏按钮重新截图");
                 return;
             }
         }
@@ -498,7 +508,7 @@ public partial class PockAiCard : UserControl, ICard
         _busy = true;
         _aiCts = new CancellationTokenSource();
         UpdateAiLockState();
-        PockAiStatusText.Text = "PockAi · 正在思考…";
+        PockAiStatusText.Text = "正在思考…";
 
         var stopwatch = Stopwatch.StartNew();
         var bubble = AppendAiBubble();
@@ -624,11 +634,6 @@ public partial class PockAiCard : UserControl, ICard
             _busy = false;
             UpdateAiStatus();
             UpdateAiLockState();
-
-            if (_ctx.GetStatus() != "已停止生成")
-            {
-                _ctx.SetStatus(AiGuard.DescribeUsage(_ctx.Plugin.Settings));
-            }
         }
     }
 
@@ -1078,7 +1083,7 @@ public partial class PockAiCard : UserControl, ICard
 
     private AiBubble AppendAiBubble()
     {
-        _welcomeShown = true;
+        ChatStart.Dismiss(AiChatPanel);
 
         var thinkBody = new TextBlock
         {
@@ -1126,7 +1131,7 @@ public partial class PockAiCard : UserControl, ICard
 
         var contentBlock = new TextBlock
         {
-            FontSize = 12,
+            FontSize = _ctx.GetFontSize("SidebarFontNormal"),
             TextWrapping = TextWrapping.Wrap,
             Foreground = _ctx.GetBrush("SidebarForegroundBrush")
         };
@@ -1152,8 +1157,8 @@ public partial class PockAiCard : UserControl, ICard
         {
             Background = AiBubbleBrush,
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(9, 6, 9, 6),
-            MaxWidth = 320,
+            Padding = new Thickness(12, 9),
+            MaxWidth = 560,
             HorizontalAlignment = HorizontalAlignment.Left,
             Child = new StackPanel { Spacing = 0, Children = { thinkPanel, toolPanel, contentBlock } }
         };
@@ -1166,22 +1171,22 @@ public partial class PockAiCard : UserControl, ICard
 
     private void AppendUserBubble(string text)
     {
-        _welcomeShown = true;
+        ChatStart.Dismiss(AiChatPanel);
 
         var block = new TextBlock
         {
             Text = text,
-            FontSize = 12,
+            FontSize = _ctx.GetFontSize("SidebarFontNormal"),
             TextWrapping = TextWrapping.Wrap,
-            Foreground = Brushes.White
+            Foreground = _ctx.GetBrush("OnAccentBrush")
         };
 
         var bubble = new Border
         {
             Background = UserBubbleBrush,
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(9, 6, 9, 6),
-            MaxWidth = 320,
+            Padding = new Thickness(12, 9),
+            MaxWidth = 560,
             HorizontalAlignment = HorizontalAlignment.Right,
             Child = block
         };
@@ -1192,6 +1197,7 @@ public partial class PockAiCard : UserControl, ICard
 
     private void AppendError(string message)
     {
+        ChatStart.Dismiss(AiChatPanel);
         var block = new TextBlock
         {
             Text = message,
@@ -1204,47 +1210,13 @@ public partial class PockAiCard : UserControl, ICard
         {
             Background = AiBubbleBrush,
             CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(9, 6, 9, 6),
-            MaxWidth = 320,
+            Padding = new Thickness(12, 9),
+            MaxWidth = 560,
             HorizontalAlignment = HorizontalAlignment.Left,
             Child = block
         });
 
         AiChatScroll.ScrollToEnd();
-    }
-
-    private void ShowWelcomeMessage()
-    {
-        if (_welcomeShown)
-        {
-            return;
-        }
-
-        _welcomeShown = true;
-        AppendMessage("PockAi 已就绪：数据走 AIIsland 的 AI 通道（它管理 Key 和模型）。"
-                      + "支持流式回答与思考过程（需要 2.1 试验版），拖文件进来可以直接提问。");
-    }
-
-    private void AppendMessage(string text)
-    {
-        var block = new TextBlock
-        {
-            Text = text,
-            FontSize = 11,
-            TextWrapping = TextWrapping.Wrap,
-            Opacity = 0.85,
-            Foreground = _ctx.GetBrush("SidebarSubtleBrush")
-        };
-
-        AiChatPanel.Children.Add(new Border
-        {
-            Background = AiBubbleBrush,
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(9, 6, 9, 6),
-            MaxWidth = 320,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            Child = block
-        });
     }
 
     #endregion
@@ -1373,7 +1345,7 @@ public partial class PockAiCard : UserControl, ICard
                 MinHeight = 30,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 Background = _ctx.GetBrush("AccentBrush"),
-                Foreground = Brushes.White,
+                Foreground = _ctx.GetBrush("OnAccentBrush"),
                 CornerRadius = new CornerRadius(8)
             };
             openButton.Click += (_, _) =>
@@ -1715,6 +1687,7 @@ public partial class PockAiCard : UserControl, ICard
         {
             _transcribing = false;
             VoiceButton.IsEnabled = true;
+            UpdateAiStatus();
         }
     }
 

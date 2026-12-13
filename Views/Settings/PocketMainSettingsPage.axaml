@@ -135,10 +135,10 @@
                         <TextBlock Text="磨砂玻璃" Classes="label" />
                         <CheckBox Grid.Column="1" Name="AcrylicCheck" Content="启用亚克力磨砂背景（Windows 10/11）" />
                     </Grid>
-                    <TextBlock Classes="tip" Text="开启后窗口背景会带透明模糊；关闭则只使用纯色或自定义背景图。" />
+                    <TextBlock Classes="tip" Text="优先使用 Windows 合成器模糊桌面。选择白色主题可获得浅色磨砂效果，系统不支持时使用兼容材质或纯色。" />
 
                     <Grid ColumnDefinitions="190,*,52" Margin="0,10,0,0">
-                        <TextBlock Text="背景磨砂程度" Classes="label" />
+                        <TextBlock Text="背景图片模糊程度" Classes="label" />
                         <Slider Grid.Column="1" Name="BlurSlider" Minimum="0" Maximum="100"
                                 TickFrequency="5" IsSnapToTickEnabled="True" />
                         <TextBlock Grid.Column="2" Name="BlurValueText" Classes="label"
@@ -146,13 +146,13 @@
                     </Grid>
 
                     <Grid ColumnDefinitions="190,*,52" Margin="0,6,0,0">
-                        <TextBlock Text="窗口透明程度" Classes="label" />
+                        <TextBlock Text="底色透明程度" Classes="label" />
                         <Slider Grid.Column="1" Name="OpacitySlider" Minimum="0" Maximum="100"
                                 TickFrequency="5" IsSnapToTickEnabled="True" />
                         <TextBlock Grid.Column="2" Name="OpacityValueText" Classes="label"
                                    HorizontalAlignment="Right" />
                     </Grid>
-                    <TextBlock Classes="tip" Text="0% 完全不透明，100% 只剩文字和控件。改动会立即反映在面板上。" />
+                    <TextBlock Classes="tip" Text="0% 为纯色，100% 移除底色。系统磨砂强度由 Windows 控制，图片模糊只作用于自定义背景。" />
 
                     <TextBlock Text="自定义背景" Classes="label" FontWeight="SemiBold" Margin="0,14,0,4" />
                     <TextBox Name="BackgroundPathBox" IsReadOnly="True"

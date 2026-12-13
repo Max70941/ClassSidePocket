@@ -3,22 +3,41 @@
              x:Class="ClassSidePocket.Cards.AiCard">
     <!-- 模式 4：AI 助手 -->
     <Grid RowDefinitions="Auto,*,Auto" Margin="12,2,12,10">
-        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-            <TextBlock Name="AiStatusText" Text="未配置" FontSize="{DynamicResource SidebarFontTiny}"
-                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource SidebarSubtleBrush}" />
-            <Button Grid.Column="1" Name="AiSettingsButton" Classes="pill" Content="设置"
-                    Click="ToggleAiConfig_OnClick" />
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="2">
+            <Button Name="ConnectionButton" Background="Transparent" BorderThickness="0" MinHeight="28" Padding="3,0"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" ToolTip.Tip="查看连接信息和用量">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="7">
+                    <Ellipse Width="6" Height="6" Fill="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
+                    <TextBlock Grid.Column="1" Name="AiStatusText" FontSize="{DynamicResource SidebarFontSmall}"
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource SidebarSubtleBrush}"
+                               VerticalAlignment="Center" />
+                    <Path Grid.Column="2" Width="10" Height="6" Data="M1 1L5 5L9 1" StrokeThickness="1.2"
+                          Stroke="{DynamicResource SidebarSubtleBrush}" VerticalAlignment="Center" />
+                </Grid>
+                <Button.Flyout>
+                    <Flyout>
+                        <StackPanel Spacing="8" MaxWidth="256">
+                            <TextBlock Name="ConnectionDetails" TextWrapping="Wrap" FontWeight="SemiBold" />
+                            <TextBlock Name="UsageDetails" TextWrapping="Wrap" FontSize="12" />
+                        </StackPanel>
+                    </Flyout>
+                </Button.Flyout>
+            </Button>
+            <Button Grid.Column="2" Name="AiSettingsButton" Classes="icon" AutomationProperties.Name="问答设置"
+                    Click="ToggleAiConfig_OnClick" ToolTip.Tip="问答设置">
+                <Path Width="16" Height="16" Stroke="{DynamicResource SidebarForegroundBrush}" StrokeThickness="1.3"
+                      StrokeLineCap="Round" StrokeJoin="Round" Data="M1 4H4M8 4H15M1 12H8M12 12H15M8 4A2 2 0 1 1 7.99 3.99M12 12A2 2 0 1 1 11.99 11.99" />
+            </Button>
         </Grid>
 
-        <Grid Grid.Row="1" Margin="0,8">
+        <Grid Grid.Row="1" Margin="0,4,0,10">
             <ScrollViewer Name="AiChatScroll" HorizontalScrollBarVisibility="Disabled">
-                <StackPanel Name="AiChatPanel" Spacing="6" />
+                <StackPanel Name="AiChatPanel" Spacing="12" />
             </ScrollViewer>
 
             <!-- 设了 PIN 且还没解锁时盖住聊天区 -->
-            <Border Name="AiLockPanel" IsVisible="False"
-                    Background="{DynamicResource CardBrush}" CornerRadius="10"
+            <ScrollViewer Name="LockScroll" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
+            <Border Name="AiLockPanel" Classes="card" IsVisible="False"
                     Padding="14" VerticalAlignment="Center">
                 <StackPanel Spacing="8">
                     <TextBlock Text="AI 问答已加锁"
@@ -46,17 +65,23 @@
                                Foreground="#FFE04040" />
                 </StackPanel>
             </Border>
+            </ScrollViewer>
         </Grid>
 
-        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto">
-            <TextBox Name="AiInputBox" Watermark="问点什么…" AcceptsReturn="True"
-                     MaxHeight="72" MinHeight="30" FontSize="{DynamicResource SidebarFontNormal}"
-                     KeyDown="AiInput_OnKeyDown" />
-            <Button Grid.Column="1" Name="AiSendButton" Classes="pill" Content="发送"
-                    Click="AiSend_OnClick" Margin="6,0,0,0" VerticalAlignment="Bottom" />
-            <Button Grid.Column="2" Name="AiStopButton" Classes="pill" Content="停止"
-                    IsVisible="False"
-                    Click="AiStop_OnClick" Margin="6,0,0,0" VerticalAlignment="Bottom" />
-        </Grid>
+        <Border Name="InputSection" Grid.Row="2" Classes="composer">
+            <Grid ColumnDefinitions="*,Auto">
+                <TextBox Name="AiInputBox" Classes="compose" Watermark="问点什么…" AcceptsReturn="True"
+                         KeyDown="AiInput_OnKeyDown" />
+                <Button Grid.Column="1" Name="AiSendButton" Classes="pill primary send" CornerRadius="16" Click="AiSend_OnClick"
+                        AutomationProperties.Name="发送" ToolTip.Tip="发送 (Enter)" VerticalAlignment="Bottom">
+                    <Path Stroke="{DynamicResource OnAccentBrush}" Width="16" Height="16" StrokeThickness="1.7"
+                          StrokeLineCap="Round" StrokeJoin="Round" Data="M8 14V2M2 8L8 2L14 8" />
+                </Button>
+                <Button Grid.Column="1" Name="AiStopButton" Classes="pill send" CornerRadius="16" IsVisible="False" Click="AiStop_OnClick"
+                        AutomationProperties.Name="停止" ToolTip.Tip="停止生成" VerticalAlignment="Bottom">
+                    <Border Width="12" Height="12" CornerRadius="2" Background="{DynamicResource SidebarForegroundBrush}" />
+                </Button>
+            </Grid>
+        </Border>
     </Grid>
 </UserControl>

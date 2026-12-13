@@ -21,6 +21,12 @@ using ClassSidePocket.Models;
 using ClassSidePocket.Services.Ai;
 using ClassSidePocket.Shell.DisplayPolicy;
 
+if (args.Contains("--cards"))
+{
+    DesktopCards.Run(args.Contains("--native"));
+    return 0;
+}
+
 var passed = 0;
 var failed = 0;
 var outDir = args.Length > 0 ? args[0] : "/workspace/PockAi渲染预览";
@@ -132,8 +138,17 @@ Dispatcher.UIThread.RunJobs();
 T("欢迎消息出现", chatPanel.Children.Count - chatBefore == 1);
 card.OnActivated();
 T("重复激活不重复欢迎", chatPanel.Children.Count - chatBefore == 1);
-T("状态行含 PockAi", statusText.Text.StartsWith("PockAi"), statusText.Text);
-T("状态行含 AIIsland 版本与用量", statusText.Text.Contains("v2.1.0.0") && statusText.Text.Contains("今日"), statusText.Text);
+T("连接状态精简", statusText.Text == "AIIsland", statusText.Text ?? "");
+T("详情保留版本与用量", card.FindControl<TextBlock>("ConnectionDetails")!.Text!.Contains("v2.1.0.0")
+    && card.FindControl<TextBlock>("UsageDetails")!.Text!.Contains("今日"));
+var welcome = (ChatStart)chatPanel.Children.Single();
+inputBox.Text = "光的折射";
+Click(welcome.FindControl<Button>("Explain")!);
+T("提示仅补全草稿", inputBox.Text!.EndsWith("光的折射") && inputBox.Text.Contains("理解") && chatPanel.Children.Count == 1);
+inputBox.Text = "";
+var expandPath = card.FindControl<Avalonia.Controls.Shapes.Path>("ExpandIcon")!;
+bool HasRestoreIcon() => ToolTip.GetTip(expandBtn)?.ToString()?.StartsWith("还原") == true &&
+                         expandPath.Data?.StrokeContains(new Pen(Brushes.Black, 1), new Point(6, 4)) == true;
 
 // ============ 6) 放大按钮 ============
 G("放大按钮");
@@ -141,19 +156,19 @@ scaleCalls.Clear();
 Click(expandBtn);
 Dispatcher.UIThread.RunJobs();
 T("点击 → 请求放大(true)", scaleCalls.LastOrDefault() == true);
-T("按钮切换为还原 ⤡", expandBtn.Content?.ToString() == "⤡", expandBtn.Content?.ToString());
+T("按钮切换为还原 ⤡", HasRestoreIcon(), expandBtn.Content?.ToString());
 Click(expandBtn);
 T("再点 → 请求还原(false)", scaleCalls.LastOrDefault() == false);
-T("按钮切回放大 ⤢", expandBtn.Content?.ToString() == "⤢");
+T("按钮切回放大 ⤢", !HasRestoreIcon());
 
 scaleAllowed = false;   // 模拟窗口拒绝（非激活卡）
 Click(expandBtn);
-T("窗口拒绝 → 状态不翻转", expandBtn.Content?.ToString() == "⤢");
+T("窗口拒绝 → 状态不翻转", !HasRestoreIcon());
 scaleAllowed = true;
 Click(expandBtn);
-T("放行后放大 → ⤡", expandBtn.Content?.ToString() == "⤡");
+T("放行后放大 → ⤡", HasRestoreIcon());
 card.OnDeactivated();
-T("切卡自动还原 → ⤢", expandBtn.Content?.ToString() == "⤢");
+T("切卡自动还原 → ⤢", !HasRestoreIcon());
 
 // ============ 7) AskUser / 审批覆盖层 ============
 G("AskUser / 审批覆盖层");
@@ -372,9 +387,13 @@ card.ReloadSettings();
 Dispatcher.UIThread.RunJobs();
 T("语音按钮设置开 → 可见", voiceBtn.IsVisible);
 Snap("07-语音按钮Mic.png");
-Click(shotBtn);
-Dispatcher.UIThread.RunJobs();
-T("截屏按钮 → 非 Windows 安全降级", statusLog[^1].Contains("截屏失败"), statusLog[^1]);
+// Windows 会触发真实桌面截屏，这里只测非 Windows 的降级分支。
+if (!OperatingSystem.IsWindows())
+{
+    Click(shotBtn);
+    Dispatcher.UIThread.RunJobs();
+    T("截屏按钮 → 非 Windows 安全降级", statusLog[^1].Contains("截屏失败"), statusLog[^1]);
+}
 Click(voiceBtn);
 Dispatcher.UIThread.RunJobs();
 T("语音按钮 → Mic 图标（PathIcon）", voiceBtn.Content is PathIcon);
@@ -609,5 +628,6 @@ class TestApp : Application
         Resources["SidebarSubtleBrush"] = new SolidColorBrush(Color.Parse("#8CFFFFFF"));
         Resources["SidebarBorderBrush"] = new SolidColorBrush(Color.Parse("#26FFFFFF"));
         Resources["AccentBrush"] = new SolidColorBrush(Color.Parse("#FF4CC2FF"));
+        Resources["OnAccentBrush"] = new SolidColorBrush(Color.Parse("#101010"));
     }
 }

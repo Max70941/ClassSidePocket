@@ -2,34 +2,22 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ClassSidePocket.Cards.NoticesCard">
     <!-- 模式 5：通知事项 -->
-    <Grid RowDefinitions="Auto,*,Auto" Margin="12,2,12,10">
-        <TextBlock Grid.Row="0" Name="NoticeHeaderText"
-                   Text="通知事项（事件）"
-                   FontSize="{DynamicResource SidebarFontSmall}"
-                   VerticalAlignment="Center"
-                   TextTrimming="CharacterEllipsis"
-                   Foreground="{DynamicResource SidebarSubtleBrush}" />
-
-        <ScrollViewer Grid.Row="1" Margin="0,8" Name="NoticeScroll"
+    <Grid RowDefinitions="*,Auto" Margin="12,4,12,12">
+        <ScrollViewer Margin="0,0,0,10" Name="NoticeScroll"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Name="NoticeList" Spacing="6" />
+            <StackPanel Name="NoticeList" Spacing="0" />
         </ScrollViewer>
 
-        <Grid Grid.Row="2" RowDefinitions="Auto,Auto">
-            <TextBox Name="NoticeInputBox" MinHeight="30" MaxHeight="72"
-                     AcceptsReturn="True" TextWrapping="Wrap"
-                     FontSize="{DynamicResource SidebarFontNormal}"
-                     Watermark="写点什么，比如：下节课带实验报告（Shift+Enter 换行）"
+        <Border Grid.Row="1" Classes="composer" Padding="4">
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBox Name="NoticeInputBox" Classes="compose" MinHeight="32" MaxHeight="72" AcceptsReturn="True"
+                     TextWrapping="Wrap" FontSize="{DynamicResource SidebarFontNormal}"
+                     Watermark="写一条通知…" ToolTip.Tip="Enter 发布，Shift+Enter 换行"
                      KeyDown="NoticeInput_OnKeyDown" />
-            <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,6,0,0">
-                <TextBlock Name="NoticeHintText" VerticalAlignment="Center"
-                           FontSize="{DynamicResource SidebarFontClock}"
-                           TextTrimming="CharacterEllipsis"
-                           Foreground="{DynamicResource SidebarSubtleBrush}" />
-                <Button Grid.Column="1" Classes="pill" Content="发布"
-                        Click="AddNotice_OnClick" />
-            </Grid>
-        </Grid>
+            <Button Grid.Column="1" Classes="pill primary" Content="发布" CornerRadius="8" MinHeight="32"
+                    Margin="6,0,0,0" VerticalAlignment="Bottom" Click="AddNotice_OnClick" />
+          </Grid>
+        </Border>
     </Grid>
 </UserControl>

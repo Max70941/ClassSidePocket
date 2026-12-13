@@ -66,7 +66,7 @@ public sealed class SwipeCardsMode : IPresentationMode
 
         // 恢复上次选中的卡（Mode 存 LegacyIndex，与 normal 模式互通）
         var legacy = Math.Clamp(_host.Settings?.Mode ?? 0, 0, Math.Max(0, _registry.Cards.Count - 1));
-        var card = _registry.ByLegacyIndex(legacy);
+        var card = _registry.ById(_host.Settings?.CurrentCardKey ?? "") ?? _registry.ByLegacyIndex(legacy);
         var target = card is { IsEnabled: true } && _swipeable.Contains(card) ? card : FirstSwipeable();
         ShowCard(target.Id, animate: false);
 
@@ -85,6 +85,8 @@ public sealed class SwipeCardsMode : IPresentationMode
         _host.CardHost.PointerMoved -= OnGestureMoved;
         _host.CardHost.PointerReleased -= OnGestureReleased;
         _animTimer.Stop();
+        _host.CardHost.RenderTransform = null;
+        _host.CardHost.Opacity = 1;
         _host.SwipePrevButton.IsVisible = false;
         _host.SwipeNextButton.IsVisible = false;
         _current?.OnDeactivated();
@@ -118,7 +120,7 @@ public sealed class SwipeCardsMode : IPresentationMode
                 row.Children.Add(new TextBlock
                 {
                     Text = card.Title,
-                    FontSize = 11,
+                    FontSize = 13,
                     VerticalAlignment = VerticalAlignment.Center
                 });
                 if (!string.IsNullOrEmpty(card.Subtitle))
@@ -126,14 +128,14 @@ public sealed class SwipeCardsMode : IPresentationMode
                     row.Children.Add(new TextBlock
                     {
                         Text = card.Subtitle,
-                        FontSize = 8,
+                        FontSize = 10,
                         Opacity = 0.55,
                         Margin = new Thickness(3, 2, 0, 0),
                         VerticalAlignment = VerticalAlignment.Top
                     });
                 }
 
-                combo.Items.Add(new ComboBoxItem { Content = row, Tag = card.Id });
+                combo.Items.Add(new ComboBoxItem { MinWidth = 138, Content = row, Tag = card.Id });
             }
 
             SyncSwitcherSelection();
@@ -200,7 +202,8 @@ public sealed class SwipeCardsMode : IPresentationMode
 
         if (_host.Settings is not null)
         {
-            _host.Settings.Mode = card.LegacyIndex;
+            _host.Settings.CurrentCardKey = card.Id;
+            if (card.LegacyIndex >= 0) _host.Settings.Mode = card.LegacyIndex;
             _host.SaveSettings();
         }
 
@@ -251,7 +254,7 @@ public sealed class SwipeCardsMode : IPresentationMode
         _swipeable.Clear();
         foreach (var card in _registry.Cards)
         {
-            if (card.IsEnabled)
+            if (card.IsEnabled && !card.IsHidden)
             {
                 _swipeable.Add(card);
             }

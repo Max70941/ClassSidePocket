@@ -2,24 +2,27 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ClassSidePocket.Cards.ShortcutsCard">
     <!-- 模式 2：快捷方式 -->
-    <Grid RowDefinitions="*,Auto" Margin="12,2,12,10">
-        <ScrollViewer Grid.Row="0" HorizontalScrollBarVisibility="Disabled"
+    <Grid RowDefinitions="Auto,*" Margin="10,0,10,12">
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
-            <WrapPanel Name="ShortcutPanel" Orientation="Horizontal" />
+            <UniformGrid Name="ShortcutPanel" Columns="4" VerticalAlignment="Top" />
         </ScrollViewer>
-        <TextBlock Grid.Row="0" Name="FilesEmptyHint"
-                   Text="还没有快捷方式&#x0a;点「添加」可以放文件、文件夹、程序或网址"
+        <TextBlock Grid.Row="1" Name="FilesEmptyHint" TextWrapping="Wrap"
+                   Text="暂无快捷方式&#x0a;点击右上角的 + 添加文件、程序或网址"
                    FontSize="{DynamicResource SidebarFontSmall}" TextAlignment="Center"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    IsVisible="False"
                    Foreground="{DynamicResource SidebarSubtleBrush}" />
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto,Auto" Margin="0,8,0,0">
-            <TextBlock Name="FilesCountText" VerticalAlignment="Center" FontSize="{DynamicResource SidebarFontTiny}"
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" Margin="4,0,0,8">
+            <TextBlock Name="FilesCountText" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" FontSize="{DynamicResource SidebarFontSmall}"
                        Foreground="{DynamicResource SidebarSubtleBrush}" />
-            <Button Grid.Column="1" Name="EditShortcutsButton" Classes="pill"
+            <Button Grid.Column="1" Name="EditShortcutsButton" Classes="pill" Background="Transparent" BorderThickness="0"
                     Content="编辑" Click="EditShortcuts_OnClick" Margin="0,0,6,0" />
-            <Button Grid.Column="2" Classes="pill" Content="添加"
-                    Click="AddShortcut_OnClick" />
+            <Button Grid.Column="2" Name="AddShortcutButton" Classes="icon" AutomationProperties.Name="添加快捷方式" ToolTip.Tip="添加快捷方式"
+                    Click="AddShortcut_OnClick">
+                <Path Width="16" Height="16" Stroke="{DynamicResource SidebarForegroundBrush}" StrokeThickness="1.4"
+                      StrokeLineCap="Round" Data="M1 8H15M8 1V15" />
+            </Button>
         </Grid>
     </Grid>
 </UserControl>

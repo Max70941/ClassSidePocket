@@ -54,7 +54,7 @@ public sealed class NormalStackMode(
             target = registry.ById(settings.CurrentCardKey);
         }
 
-        target ??= registry.ByLegacyIndex(settings?.Mode ?? 0);
+        if (settings?.Mode is >= 0) target ??= registry.ByLegacyIndex(settings.Mode);
 
         if (target is not { IsEnabled: true } || target.IsHidden)
         {
@@ -91,7 +91,7 @@ public sealed class NormalStackMode(
                 var title = new TextBlock
                 {
                     Text = card.Title,
-                    FontSize = 11,
+                    FontSize = 13,
                     VerticalAlignment = VerticalAlignment.Center
                 };
 
@@ -114,7 +114,7 @@ public sealed class NormalStackMode(
                     row.Children.Add(new TextBlock
                     {
                         Text = card.Subtitle,
-                        FontSize = 8,
+                        FontSize = 10,
                         Opacity = 0.55,
                         Margin = new Thickness(3, 2, 0, 0),
                         VerticalAlignment = VerticalAlignment.Top
@@ -123,7 +123,7 @@ public sealed class NormalStackMode(
 
                 row.Children.Add(glyph);
 
-                combo.Items.Add(new ComboBoxItem { Content = row, Tag = card.Id });
+                combo.Items.Add(new ComboBoxItem { MinWidth = 138, Content = row, Tag = card.Id });
             }
 
             // 选中项：当前卡 > 设置里的卡 > 第一项
@@ -152,6 +152,7 @@ public sealed class NormalStackMode(
         }
 
         var legacy = host.Settings?.Mode ?? 0;
+        if (legacy < 0) return 0;
         for (var i = 0; i < visible.Count; i++)
         {
             if (visible[i].LegacyIndex == legacy)

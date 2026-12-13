@@ -2,17 +2,19 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ClassSidePocket.Cards.PanelCard">
     <!-- 模式 3：控制面板（ClassIsland 功能入口列表，代码填充） -->
-    <Grid RowDefinitions="*,Auto" Margin="8,2,8,10">
+    <Grid RowDefinitions="*,Auto" Margin="6,0,6,8">
         <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Name="PanelList" Spacing="1" />
+            <StackPanel Name="PanelList" Spacing="0" />
         </ScrollViewer>
-        <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="4,8,4,0">
+        <Border Grid.Row="1" Margin="6,2,6,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SidebarBorderBrush}" Padding="2,6,0,0">
+          <Grid ColumnDefinitions="*,Auto">
             <TextBlock Name="PanelHintText" VerticalAlignment="Center" FontSize="{DynamicResource SidebarFontTiny}"
-                       Text="点条目直接打开"
+                       Text="常用操作" TextTrimming="CharacterEllipsis"
                        Foreground="{DynamicResource SidebarSubtleBrush}" />
-            <Button Grid.Column="1" Classes="pill" Content="自定义"
+            <Button Grid.Column="1" Classes="pill" Background="Transparent" BorderThickness="0" Content="编辑菜单"
                     Click="EditPanelActions_OnClick" />
-        </Grid>
+          </Grid>
+        </Border>
     </Grid>
 </UserControl>
