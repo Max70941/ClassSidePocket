@@ -10,9 +10,9 @@
 | 项 | 值 |
 |---|---|
 | 当前版本 | 0.11.0.3-dev1（`manifest.yml`），适配 ClassIsland 2.1.0+ / PluginSdk 2.1.0 |
-| Git | 分支 `main`，最后一次提交停在 **0.10.10.0**；0.11.0.0~0.11.0.3 的改动**全部未提交**（13 个已修改文件 + 约 9 个新文件未跟踪） |
+| Git | 分支 `main`，已同步远程：`b2d7f43`（0.11.0.3-dev1）→ `5886cdb`（合并 PR #1，qbw101 桌面卡片重构）→ `7265647`（README 鸣谢）；Release `v0.11.0.3-dev1` 已正式发行 |
 | 验证状态 | 逻辑回归 128/128 通过（**必跑**）；无头渲染 126/126 通过（**可选增强验证**，见 §6）；**alpha.12 实机未验证**（Agent / 语音 / 审批 / AskUser 协议服从度） |
-| 待办 | 5 个已定位未修的 bug → [`docs/BUGS-2026-12-12.md`](docs/BUGS-2026-12-12.md)；PockAi 形象系统一期；代码未 commit |
+| 待办 | 剩余 4 个已定位 bug（#4 输入框换行已被 PR #1 顺手修复）→ [`docs/BUGS-2026-12-12.md`](docs/BUGS-2026-12-12.md)；PockAi 形象系统一期 |
 
 ---
 
@@ -151,7 +151,7 @@ assembly.GetType("…契约类型")
 - **独占**：岛上正在跑任务时返回 `Busy`；同一时刻只允许一个外部任务；
 - **上下文继承岛上会话历史** → 与 PockAi 普通模式的 `_chatHistory`（最近 12 条）是**两套记忆**，来回切换会互相失忆；
 - **审批**：`WaitingForApproval` 走 `approval_pending`，`ApprovalSource = ApiDialog / Assistant`；AIIsland **没有代答口**，同意 / 拒绝只能在它自己的 UI 完成；`approval_pending` 只透传 `Title`，Detail / Path / BeforeText / AfterText 全留在内部 → 卡片只能显示「写入文件」这种标题，详情必须去岛上助手看；
-- **无 AskUser**：事件枚举只有 8 种（AnswerSnapshot / ToolStarted / ToolFinished / ReasoningDelta / WaitingForApproval / ApprovalResolved / RuntimeSetup / ContextUpdate），工具表里没有提问工具，公开层 `AIIslandChatOptions` 也没有 tools 参数；
+- **无 AskUser**：事件枚举只有 8 种（AnswerSnapshot / ToolStarted / ToolFinished / ReasoningDelta / WaitingForApproval / ApprovalResolved / RuntimeSetup / ContextUpdate），工具表里没有提问工具，公开层 `AIIslandChatOptions` 也没有 tools 参数。**qbw101 已确认（2026-12-13）**：考虑过但因安全风险有意不开放——见 §9 待办 5；
 - 授权**按插件记**：公开层点过「永久允许」，Agent 调用不再弹授权框；但工具审批仍按助手设置每次确认。
 
 ### 4.4 语音
@@ -275,11 +275,11 @@ zip -q -r <name>-source.zip . \
 
 ## 9. 待办（猫的清单）
 
-1. **5 个已定位未修的 bug**（课表尺寸污染、收起位置恢复、收起大小自适应、输入框换行、AI 字号缩放）→ 详见 [`docs/BUGS-2026-12-12.md`](docs/BUGS-2026-12-12.md)，建议顺序 1 → 4 → 5 → 2 → 3；
+1. **5 个已定位 bug，剩 4 个未修**（课表尺寸污染、收起位置恢复、收起大小自适应、AI 字号缩放；~~输入框换行~~ 已被 PR #1 的 `compose` 样式顺手修复）→ 详见 [`docs/BUGS-2026-12-12.md`](docs/BUGS-2026-12-12.md)，建议顺序 1 → 5 → 2 → 3；
 2. **PockAi 形象系统一期**（已出蓝图）：`.pocket`（改后缀的 ZIP，只读）加载器 + Skia 序列帧播放器 + 9 态联动（idle / thinking / speaking / ask / listening / working / happy / sad / curious）+ 内置默认形象 + 设置里「形象」选择器。**明确不走 Live2D**（原生库 + 商用许可 + 常驻内存）。二期拆层（耳/眼/屏脸独立层）、三期屏脸随流式节奏闪动；
 3. **实机验证 alpha.12**：Agent 任务、语音转写、审批引导、AskUser 协议服从度（不同模型差异大，不遵守时只会退化成普通回答）；
-4. **代码未提交**：`git status` 有 13 个已修改 + 约 9 个未跟踪文件；
-5. **等 qbw101**：增强层的 AskUser 事件 / 代答口（目前没有，只能自研文本协议）；
+4. ~~代码未提交~~ **已完成（2026-12-13）**：0.11.0.x 全部推送远程，PR #1 已合并；
+5. **AskUser 接口已结案（2026-12-13）**：qbw101 答复考虑过但因安全风险不开放——插件若能接收提问即可代答审批，「人在环上」的审批前提会被打破（配套防线：审批事件对插件只读、`ApprovalSource` 枚举无第三方、凭据输入不透传）。**自研 `<ask>` 文本协议（§5.3）即最终方案，不再等接口**；Agent 追问维持「新一轮任务」；
 6. 可排下版：闲置 API（`ParseReminderAsync` / `ChatWithImageStreamAsync` / `AIIslandChatOptions`）。
 
 > （尾巴卷好）以上。本猫继续待命，新踩到的坑会接着记进来。
