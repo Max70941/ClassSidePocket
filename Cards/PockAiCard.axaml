@@ -1,0 +1,158 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.PockAiCard">
+    <!-- PockAi 问答（0.11.0.0-dev.1）：AIIsland 2.0+ 深度联动的新 AI 卡。
+         隐藏卡：默认不在卡片菜单；设置开开关 + 数据源切 AIIsland API 后替换传统 AI 问答。 -->
+    <Grid RowDefinitions="Auto,*,Auto" Margin="12,2,12,10">
+        <!-- 状态行：PockAi 状态 / 放大 / 设置 -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Name="PockAiStatusText" Text="PockAi" FontSize="{DynamicResource SidebarFontTiny}"
+                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource SidebarSubtleBrush}" />
+            <Button Grid.Column="1" Name="ExpandButton" Classes="pill" Content="⤢"
+                    Width="28" Padding="0" Margin="0,0,4,0"
+                    Click="Expand_OnClick" ToolTip.Tip="放大窗口（再点还原，切卡自动还原）" />
+            <Button Grid.Column="2" Name="AiSettingsButton" Classes="pill" Content="设置"
+                    Click="ToggleAiConfig_OnClick" />
+        </Grid>
+
+        <!-- 对话区 -->
+        <Grid Grid.Row="1" Margin="0,8">
+            <ScrollViewer Name="AiChatScroll" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel Name="AiChatPanel" Spacing="6" />
+            </ScrollViewer>
+
+            <!-- 忽略 AskUser 后的恢复条 -->
+            <Border Name="AskResumeBar" IsVisible="False" VerticalAlignment="Top"
+                    Background="{DynamicResource CardBrush}" CornerRadius="8" Padding="8,5">
+                <Button Name="AskResumeButton" Background="Transparent" BorderThickness="0" Padding="0"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                        Click="AskResume_OnClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse Width="6" Height="6" Fill="#FFE0A040" VerticalAlignment="Center" />
+                        <TextBlock Name="AskResumeText" Text="Agent 有个问题待回答 · 点击恢复"
+                                   FontSize="{DynamicResource SidebarFontTiny}"
+                                   Foreground="{DynamicResource SidebarForegroundBrush}"
+                                   TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Button>
+            </Border>
+
+            <!-- AskUser / 审批覆盖层：纯色，视觉与卡片内设置一致 -->
+            <Border Name="AskOverlay" IsVisible="False" Margin="-2,-2,-2,-2"
+                    Background="{DynamicResource SidebarBackgroundBrush}"
+                    BorderBrush="{DynamicResource SidebarBorderBrush}"
+                    BorderThickness="1" CornerRadius="10"
+                    BoxShadow="0 6 20 0 #44000000" Padding="12,10">
+                <Grid RowDefinitions="Auto,*,Auto">
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                        <TextBlock Name="AskTitle" Text="Agent 想确认一下"
+                                   FontSize="{DynamicResource SidebarFontNormal}" FontWeight="SemiBold"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource SidebarForegroundBrush}" />
+                        <Button Grid.Column="1" Name="AskIgnoreButton" Content="忽略"
+                                Classes="pill" FontSize="{DynamicResource SidebarFontTiny}"
+                                Padding="8,2" Click="AskIgnore_OnClick"
+                                ToolTip.Tip="先放着，点对话区上方的恢复条随时回到这里" />
+                    </Grid>
+
+                    <ScrollViewer Grid.Row="1" Margin="0,10,0,0" VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Name="AskBody" Spacing="8" />
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- 拖文件上传：整体磨砂遮罩 -->
+            <Border Name="DropOverlay" IsVisible="False" IsHitTestVisible="False" Margin="-2,-2,-2,-2"
+                    Background="#CC1E1E1E" CornerRadius="10"
+                    BorderBrush="#66FFFFFF" BorderThickness="1">
+                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6" Margin="12">
+                    <TextBlock Text="松手即可上传" FontSize="13" FontWeight="SemiBold"
+                               Foreground="White" HorizontalAlignment="Center" />
+                    <TextBlock Name="DropHintText" Text="文本文件会读入输入框，图片随下一条消息发送"
+                               FontSize="10" Foreground="#B3FFFFFF"
+                               TextWrapping="Wrap" TextAlignment="Center" />
+                </StackPanel>
+            </Border>
+
+            <!-- PIN 锁（与传统卡一致的解锁体验） -->
+            <Border Name="AiLockPanel" IsVisible="False"
+                    Background="{DynamicResource CardBrush}" CornerRadius="10"
+                    Padding="14" VerticalAlignment="Center">
+                <StackPanel Spacing="8">
+                    <TextBlock Text="PockAi 问答已加锁"
+                               FontSize="{DynamicResource SidebarFontNormal}"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource SidebarForegroundBrush}" />
+                    <TextBlock Name="AiLockHintText" Text="输入六位 PIN 后使用"
+                               FontSize="{DynamicResource SidebarFontTiny}"
+                               TextWrapping="Wrap" TextAlignment="Center"
+                               HorizontalAlignment="Center"
+                               Foreground="{DynamicResource SidebarSubtleBrush}" />
+                    <TextBox Name="AiPinBox" MaxLength="6" MinHeight="30"
+                             FontSize="{DynamicResource SidebarFontNormal}"
+                             PasswordChar="●"
+                             HorizontalContentAlignment="Center"
+                             Watermark="••••••"
+                             KeyDown="AiPinBox_OnKeyDown" />
+                    <Button Name="AiUnlockButton" Content="解锁"
+                            HorizontalAlignment="Stretch"
+                            Click="AiUnlock_OnClick" />
+                    <TextBlock Name="AiLockErrorText" Text=""
+                               FontSize="{DynamicResource SidebarFontTiny}"
+                               TextAlignment="Center"
+                               HorizontalAlignment="Center"
+                               Foreground="#FFE04040" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- 输入区：附件条 + 工具按钮 / 输入框 / 发送 / 停止 -->
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto">
+            <Border Name="AttachmentBar" Grid.Row="0" IsVisible="False" Margin="0,0,0,4"
+                    Background="{DynamicResource CardBrush}" CornerRadius="8" Padding="8,4">
+                <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Name="AttachmentText" Text="" FontSize="{DynamicResource SidebarFontTiny}"
+                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource SidebarSubtleBrush}" />
+                    <Button Grid.Column="1" Name="AttachmentClearButton" Content="×"
+                            Classes="pill" FontSize="{DynamicResource SidebarFontTiny}"
+                            Padding="6,0" MinHeight="0" Height="20" Click="AttachmentClear_OnClick"
+                            ToolTip.Tip="移除附件" />
+                </Grid>
+            </Border>
+
+            <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto,Auto">
+                <StackPanel Name="InputTools" Grid.Column="0" Orientation="Horizontal" Spacing="2"
+                            VerticalAlignment="Bottom" Margin="0,0,4,0">
+                    <Button Name="ScreenshotButton" Classes="pill" Content="截"
+                            Width="26" Height="30" Padding="0" FontSize="{DynamicResource SidebarFontTiny}"
+                            Click="Screenshot_OnClick" ToolTip.Tip="截屏并随下一条消息提问" />
+                    <Button Name="AgentButton" Classes="pill"
+                            Width="26" Height="30" Padding="0"
+                            Click="Agent_OnClick" ToolTip.Tip="Agent 任务模式：把任务交给岛上助手执行（点按切换）">
+                        <!-- 机器人图标（手绘几何：天线 + 头 + 双眼 + 嘴，随按钮前景色） -->
+                        <PathIcon Name="AgentIcon" Width="13" Height="13"
+                                  Data="M12,1A1.5,1.5 0 0,1 13.5,2.5A1.5,1.5 0 0,1 12,4A1.5,1.5 0 0,1 10.5,2.5A1.5,1.5 0 0,1 12,1Z M11.4,3.6H12.6V6.2H11.4Z M7,6H17A2,2 0 0,1 19,8V14A2,2 0 0,1 17,16H7A2,2 0 0,1 5,14V8A2,2 0 0,1 7,6Z M9.5,8.8A1.3,1.3 0 0,1 10.8,10.1A1.3,1.3 0 0,1 9.5,11.4A1.3,1.3 0 0,1 8.2,10.1A1.3,1.3 0 0,1 9.5,8.8Z M14.5,8.8A1.3,1.3 0 0,1 15.8,10.1A1.3,1.3 0 0,1 14.5,11.4A1.3,1.3 0 0,1 13.2,10.1A1.3,1.3 0 0,1 14.5,8.8Z M9.2,13H14.8V14.2H9.2Z" />
+                    </Button>
+                    <Button Name="VoiceButton" Classes="pill"
+                            Width="26" Height="30" Padding="0"
+                            Click="Voice_OnClick" ToolTip.Tip="语音输入：点一下开始录音，再点停止并转成文字">
+                        <!-- Mic 图标（Material 风格，随按钮前景色） -->
+                        <PathIcon Name="VoiceIcon" Width="13" Height="13"
+                                  Data="M12,14C13.66,14 15,12.66 15,11L15,5C15,3.34 13.66,2 12,2C10.34,2 9,3.34 9,5L9,11C9,12.66 10.34,14 12,14M17,11C17,13.76 14.76,16 12,16C9.24,16 7,13.76 7,11L5,11C5,14.53 7.61,17.43 11,17.92L11,21L13,21L13,17.92C16.39,17.43 19,14.53 19,11L17,11Z" />
+                    </Button>
+                </StackPanel>
+                <TextBox Grid.Column="1" Name="AiInputBox" Watermark="问点什么…" AcceptsReturn="True"
+                         MaxHeight="72" MinHeight="30" FontSize="{DynamicResource SidebarFontNormal}"
+                         KeyDown="AiInput_OnKeyDown" />
+                <Button Grid.Column="2" Name="AiSendButton" Classes="pill" Content="发送"
+                        Click="AiSend_OnClick" Margin="6,0,0,0" VerticalAlignment="Bottom" />
+                <Button Grid.Column="3" Name="AiStopButton" Classes="pill" Content="停止"
+                        IsVisible="False"
+                        Click="AiStop_OnClick" Margin="6,0,0,0" VerticalAlignment="Bottom" />
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

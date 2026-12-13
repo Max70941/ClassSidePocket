@@ -287,6 +287,98 @@ T("2.0 状态可用且文案含版本",
 T("版本过低状态不可用",
   !new AiIslandStatus(AiIslandLevel.TooOld, "1.8.0.0", true, true, false).Usable);
 
+// ============ PockAi 隐藏卡的门槛（0.11.0.0-dev.1）============
+G("PockAi 隐藏卡门槛");
+
+var pockSettings = new PocketSettings();
+pockSettings.Ai.PockAi.Enabled = true;
+
+T("版本不足 → 菜单隐藏（即使开关开）",
+  !PockAiGate.VisibleInMenu(AiIslandLevel.Basic, pockSettings));
+T("版本不足 → 不可用",
+  !PockAiGate.Active(AiIslandLevel.Basic, pockSettings));
+
+pockSettings.Ai.PockAi.Enabled = false;
+T("开关关（未切换）→ 菜单隐藏",
+  !PockAiGate.VisibleInMenu(AiIslandLevel.Deep, pockSettings));
+
+pockSettings.Ai.PockAi.Enabled = true;
+pockSettings.Ai.Backend = AiBackend.Custom;
+T("版本够+开关开+自定义数据源 → 菜单可见",
+  PockAiGate.VisibleInMenu(AiIslandLevel.Deep, pockSettings));
+T("……但锁定不可用（提示切数据源）",
+  !PockAiGate.Active(AiIslandLevel.Deep, pockSettings));
+T("锁定提示指向数据源", PockAiGate.LockedHint.Contains("直连 AIIsland 公开 API"));
+
+pockSettings.Ai.Backend = AiBackend.AiIslandApi;
+T("三条件齐 → 可用（替换传统卡）",
+  PockAiGate.Active(AiIslandLevel.Deep, pockSettings));
+
+// ============ 弹簧放大（0.11.0.0-dev.1）============
+G("SpringMotion 弹簧");
+
+T("Ease(0)=0, Ease(1)=1",
+  Math.Abs(SpringMotion.Ease(0)) < 1e-9 && Math.Abs(SpringMotion.Ease(1) - 1) < 1e-9);
+T("越界钳制",
+  Math.Abs(SpringMotion.Ease(-2)) < 1e-9 && Math.Abs(SpringMotion.Ease(2) - 1) < 1e-9);
+
+var overshoot = 0.0;
+for (var i = 0; i <= 100; i++)
+{
+    overshoot = Math.Max(overshoot, SpringMotion.Ease(i / 100.0));
+}
+T("中途有弹簧过冲（>1）", overshoot > 1.0, $"max={overshoot:0.000}");
+T("过冲幅度克制（<1.12）", overshoot < 1.12, $"max={overshoot:0.000}");
+T("前端快速起步（Ease(0.3) > 线性）", SpringMotion.Ease(0.3) > 0.3);
+
+// ============ 语音 WAV 封装（0.11.0.1-dev1）============
+G("WavRecorder WAV 封装");
+
+var oneSecondPcm = new byte[WavRecorder.BytesPerSecond]; // 1 秒静音
+var wav = WavRecorder.BuildWav(oneSecondPcm);
+
+int W16(byte[] b, int o) => b[o] | (b[o + 1] << 8);
+int W32(byte[] b, int o) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
+string WAscii(byte[] b, int o) => new(new[] { (char)b[o], (char)b[o + 1], (char)b[o + 2], (char)b[o + 3] });
+
+T("总长 = 44 字节头 + PCM", wav.Length == 44 + oneSecondPcm.Length, $"{wav.Length}");
+T("RIFF / WAVE 标记", WAscii(wav, 0) == "RIFF" && WAscii(wav, 8) == "WAVE");
+T("RIFF 长度 = 36 + data", W32(wav, 4) == 36 + oneSecondPcm.Length, $"{W32(wav, 4)}");
+T("fmt 块标记与长度", WAscii(wav, 12) == "fmt " && W32(wav, 16) == 16);
+T("PCM 格式 = 1", W16(wav, 20) == 1);
+T("单声道", W16(wav, 22) == 1);
+T("采样率 = 16000", W32(wav, 24) == 16000);
+T("字节率 = 32000", W32(wav, 28) == 32000);
+T("块对齐 = 2", W16(wav, 32) == 2);
+T("位深 = 16", W16(wav, 34) == 16);
+T("data 块标记与长度", WAscii(wav, 36) == "data" && W32(wav, 40) == oneSecondPcm.Length);
+T("PCM 负载原样复制", wav.Length == 44 + oneSecondPcm.Length && wav[44] == 0);
+
+T("空 PCM → 仅 44 字节头", WavRecorder.BuildWav(Array.Empty<byte>()).Length == 44);
+T("1 秒换算 = 1.0s", Math.Abs(WavRecorder.DurationOfPcm(WavRecorder.BytesPerSecond).TotalSeconds - 1) < 1e-9);
+T("60 秒缓冲 = 1,920,000 字节", WavRecorder.MaxPcmBytes == 1_920_000, $"{WavRecorder.MaxPcmBytes}");
+T("接口参数常量", WavRecorder.SampleRate == 16000 && WavRecorder.BitsPerSample == 16 && WavRecorder.Channels == 1);
+T("时长换算与录制上限同口径",
+  WavRecorder.DurationOfPcm(WavRecorder.MaxPcmBytes).TotalSeconds == WavRecorder.MaxSeconds);
+
+// ============ Agent 状态文案（0.11.0.2-dev1）============
+G("Agent 状态文案");
+
+T("Completed → 空提示", AiIslandBridge.ExplainAgentStatus("Completed", null) == "");
+T("Busy → 指向岛上助手", AiIslandBridge.ExplainAgentStatus("Busy", null).Contains("岛上助手"));
+T("NotConfigured → 指向 API Key", AiIslandBridge.ExplainAgentStatus("NotConfigured", null).Contains("API Key"));
+T("AuthorizationDenied → 提示被拒", AiIslandBridge.ExplainAgentStatus("AuthorizationDenied", null).Contains("拒绝"));
+T("Failed 带原因", AiIslandBridge.ExplainAgentStatus("Failed", "boom").Contains("boom"));
+T("InvalidPrompt → 提到长度上限", AiIslandBridge.ExplainAgentStatus("InvalidPrompt", null).Contains("8 万"));
+T("Unavailable → 提到不可用", AiIslandBridge.ExplainAgentStatus("Unavailable", null).Contains("不可用"));
+T("未知状态兜底带状态名", AiIslandBridge.ExplainAgentStatus("Weird", null).Contains("Weird"));
+T("Incomplete 优先用附带原因", AiIslandBridge.ExplainAgentStatus("Incomplete", "上下文超限").Contains("上下文超限"));
+
+// Agent 进度记录默认值（事件字段按需填充）
+var agentEvent = new AiAgentUpdate("ToolStarted", "", "文件搜索", "t1", "桌面", null, null);
+T("AiAgentUpdate 字段保存", agentEvent.Kind == "ToolStarted" && agentEvent.ToolName == "文件搜索"
+  && agentEvent.ToolCallId == "t1" && agentEvent.ToolTarget == "桌面" && agentEvent.ApprovalSource is null);
+
 // ============ 结果 ============
 Console.WriteLine();
 Console.WriteLine($"==== {passed} 通过 / {failed} 失败 ====");

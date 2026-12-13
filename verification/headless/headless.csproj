@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>pockheadless</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Linux 上运行含 Windows-only 调用点的主程序集：相关路径都有 OperatingSystem.IsWindows 守卫 -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 引主项目编译产物（先构建主项目再跑，见 run.sh） -->
+    <Reference Include="$(MSBuildThisFileDirectory)../../bin/Release/net8.0/ClassSidePocket.dll" />
+    <!-- 主项目 ExcludeAssets=runtime，这里自备 Avalonia 全家桶 + Headless 渲染平台 -->
+    <PackageReference Include="Avalonia" Version="11.3.17" />
+    <PackageReference Include="Avalonia.Headless" Version="11.3.17" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.17" />
+    <!-- 主 dll 的 PluginBase 基类来自 PluginSdk，运行时要有这个 dll -->
+    <PackageReference Include="ClassIsland.PluginSdk" Version="2.1.0" />
+  </ItemGroup>
+
+</Project>

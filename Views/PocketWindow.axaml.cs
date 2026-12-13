@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -10,6 +12,7 @@ using ClassSidePocket.Cards;
 using ClassSidePocket.Models;
 using ClassSidePocket.Messaging;
 using ClassSidePocket.PresentationModes;
+using ClassSidePocket.Services.Ai;
 using ClassSidePocket.Shell.Bridge;
 using ClassSidePocket.Shell.DisplayPolicy;
 using ClassSidePocket.Shell.Drag;
@@ -68,6 +71,21 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     public PocketWindow(PocketPlugin plugin)
     {
         _plugin = plugin;
+
+        // 0.11.0.0-dev.1：卡片菜单要按 AIIsland 版本决定 PockAi 是否出现。
+        // 启动检测被用户关掉时这里补一次只读探测（不改 AIIsland 任何东西）。
+        if (AiIslandBridge.Current.Level == AiIslandLevel.Unknown)
+        {
+            try
+            {
+                AiIslandBridge.Refresh();
+            }
+            catch
+            {
+                // 探测失败按「未安装」处理，菜单只显示传统 AI 卡
+            }
+        }
+
         InitializeComponent();
 
         // ---- 卡片注册：顺序即下拉框顺序，LegacyIndex 与 0.9.x 的 Mode 编号一致 ----
@@ -94,7 +112,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             SetStatus = SetStatus,
             GetStatus = () => StatusText.Text ?? "",
             GetBrush = GetBrush,
-            GetFontSize = GetFontSize
+            GetFontSize = GetFontSize,
+            RequestCardScale = RequestCardScale
         };
 
         // 每张卡片一个上下文实例（当前字段都是静态读设置，共享也安全；留独立构造给未来多实例）
@@ -104,6 +123,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             new ShortcutsCard(MakeContext()),
             new PanelCard(MakeContext()),
             new AiCard(MakeContext()),
+            new PockAiCard(MakeContext()),
             new NoticesCard(MakeContext()),
             new TimetableCard(MakeContext())
         };
@@ -164,7 +184,26 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         }
 
         InitTicker();
+
+        // 0.11.0.0-dev.1：AIIsland 状态变化（重新读取 / 装好新版）时刷新卡片菜单显隐
+        AiIslandBridge.Changed += OnAiIslandChanged;
     }
+
+    private void OnAiIslandChanged()
+        => Dispatcher.UIThread.Post(() =>
+        {
+            if (_presentationMode is NormalStackMode normal)
+            {
+                normal.RefreshCards();
+            }
+
+            foreach (var card in _registry.Cards)
+            {
+                card.ReloadSettings();
+            }
+
+            ApplySizeForCurrentMode();
+        });
 
     private void OnClockTick(object? sender, EventArgs e) => Tick();
 
@@ -332,6 +371,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
 
         _busSubscriptions.Clear();
 
+        AiIslandBridge.Changed -= OnAiIslandChanged;
+
         _presentationMode?.Detach();
         foreach (var card in _registry.Cards)
         {
@@ -432,6 +473,9 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         // 完整课表卡：用课表专用尺寸（0.10-dev；简洁课表卡跟随主设置 / 最简大小）
         var timetableFull = card.Id == "timetable";
 
+        // 0.11.0.0-dev.1：切卡 / 重算尺寸时，PockAi 的放大态一律取消（用户要求切卡即还原）
+        var wasScaled = RescaleOff();
+
         // 窗口本身有 240×260 的下限，紧凑模式要放开
         MinWidth = compact ? 160 : 240;
         MinHeight = compact ? 120 : 260;
@@ -445,7 +489,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         // 完整课表卡有自己的专用尺寸，切卡进入时也要应用；
         // 从课表卡切回普通卡时（_timetableSizeActive = true）也要恢复主尺寸——
         // 0.10.1 及以前这里早退，表现为「切到课表变大、切回来不缩回」。
-        if (!force && !compact && !timetableFull && !_compactActive && !_timetableSizeActive)
+        if (!force && !compact && !timetableFull && !_compactActive && !_timetableSizeActive && !wasScaled)
         {
             return;
         }
@@ -489,6 +533,202 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
 
     #endregion
 
+    #region PockAi 放大（0.11.0.0-dev.1）
+
+    /// <summary>当前卡片是否处于放大态（临时，不写设置）。</summary>
+    private bool _cardScaled;
+
+    /// <summary>尺寸弹簧动画进行中（期间不落盘、不重算尺寸）。</summary>
+    private bool _springAnimating;
+
+    /// <summary>动画版本号：连点放大 / 还原时旧动画自行退出。</summary>
+    private int _scaleAnimVersion;
+
+    /// <summary>
+    /// 卡片请求放大 / 还原。只有当前激活的卡片才受理；
+    /// 返回 true 表示动画已接受（卡片据此切换按钮状态）。
+    /// </summary>
+    private bool RequestCardScale(ICard card, bool scale)
+    {
+        if (_collapsed || !_ready || !ReferenceEquals(CurrentCard(), card))
+        {
+            return false;
+        }
+
+        if (scale == _cardScaled)
+        {
+            return true;
+        }
+
+        _cardScaled = scale;
+        _ = AnimateCardScaleAsync(scale);
+        return true;
+    }
+
+    /// <summary>
+    /// 放大 / 还原的完整动作：内容淡出 → 窗口弹簧缩放 → 内容淡入。
+    /// 尺寸只按比例算（默认 1.5，可设置），并钳制在屏幕工作区内。
+    /// </summary>
+    private async Task AnimateCardScaleAsync(bool expand)
+    {
+        var version = ++_scaleAnimVersion;
+        var settings = _plugin.Settings;
+
+        var baseWidth = Math.Clamp(settings.Width, 240, 1200);
+        var baseHeight = Math.Clamp(settings.Height, 260, 1600);
+        var scale = Math.Clamp(settings.Ai.PockAi.ExpandScale, 1.2, 2.5);
+
+        var targetWidth = expand ? baseWidth * scale : baseWidth;
+        var targetHeight = expand ? baseHeight * scale : baseHeight;
+
+        // 屏幕工作区钳制：放大不能长出屏幕
+        try
+        {
+            if (Screens.ScreenFromWindow(this) is { } screen)
+            {
+                var factor = screen.Scaling <= 0 ? 1 : screen.Scaling;
+                var maxWidth = screen.WorkingArea.Width / factor - 12;
+                var maxHeight = screen.WorkingArea.Height / factor - 12;
+                targetWidth = Math.Min(targetWidth, Math.Max(maxWidth, 240));
+                targetHeight = Math.Min(targetHeight, Math.Max(maxHeight, 260));
+            }
+        }
+        catch
+        {
+            // 屏幕信息拿不到时按比例值直接用
+        }
+
+        _springAnimating = true;
+        try
+        {
+            // 1) 内容与输入框先消失
+            await FadeCardHostAsync(0, SpringMotion.FadeDuration);
+            if (version != _scaleAnimVersion)
+            {
+                return;
+            }
+
+            // 2) 窗口弹簧缩放（右缘保持不动）
+            await AnimateWindowSizeAsync(Width, Height, targetWidth, targetHeight, version);
+            if (version != _scaleAnimVersion)
+            {
+                return;
+            }
+
+            // 3) 变大后内容重新出现（布局按新尺寸重排）
+            await FadeCardHostAsync(1, SpringMotion.FadeDuration);
+        }
+        finally
+        {
+            if (version == _scaleAnimVersion)
+            {
+                _springAnimating = false;
+                CardHost.Opacity = 1;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 卡片内容淡出 / 淡入（只动 CardHost 的 Opacity，不碰窗口本体）。
+    /// </summary>
+    private Task FadeCardHostAsync(double target, TimeSpan duration)
+    {
+        var completion = new TaskCompletionSource();
+        var version = _scaleAnimVersion;
+        var start = CardHost.Opacity;
+        var stopwatch = Stopwatch.StartNew();
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        timer.Tick += (_, _) =>
+        {
+            if (version != _scaleAnimVersion)
+            {
+                timer.Stop();
+                completion.TrySetResult();
+                return;
+            }
+
+            var progress = Math.Clamp(
+                stopwatch.Elapsed.TotalMilliseconds / duration.TotalMilliseconds, 0, 1);
+            CardHost.Opacity = start + (target - start) * progress;
+
+            if (progress >= 1)
+            {
+                timer.Stop();
+                completion.TrySetResult();
+            }
+        };
+        timer.Start();
+        return completion.Task;
+    }
+
+    /// <summary>
+    /// 窗口尺寸弹簧插值：每帧用右缘保持策略套用尺寸，过冲回弹后精确落到目标值。
+    /// </summary>
+    private Task AnimateWindowSizeAsync(
+        double fromWidth, double fromHeight,
+        double toWidth, double toHeight,
+        int version)
+    {
+        var completion = new TaskCompletionSource();
+        var stopwatch = Stopwatch.StartNew();
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
+        timer.Tick += (_, _) =>
+        {
+            if (version != _scaleAnimVersion || !_ready)
+            {
+                timer.Stop();
+                completion.TrySetResult();
+                return;
+            }
+
+            var progress = Math.Clamp(
+                stopwatch.Elapsed.TotalMilliseconds / SpringMotion.Duration.TotalMilliseconds, 0, 1);
+            var eased = SpringMotion.Ease(progress);
+
+            var width = fromWidth + (toWidth - fromWidth) * eased;
+            var height = fromHeight + (toHeight - fromHeight) * eased;
+            _position.ApplySizeKeepingRightEdge(width, height);
+
+            if (progress >= 1)
+            {
+                timer.Stop();
+                _position.ApplySizeKeepingRightEdge(toWidth, toHeight);
+                completion.TrySetResult();
+            }
+        };
+        timer.Start();
+        return completion.Task;
+    }
+
+    /// <summary>
+    /// 取消放大态（切卡 / 重算尺寸时调用）。返回刚才是否处于放大态，
+    /// 供 <see cref="ApplySizeForCurrentMode"/> 判断是否需要强制重算。
+    /// </summary>
+    private bool RescaleOff()
+    {
+        if (!_cardScaled)
+        {
+            return false;
+        }
+
+        _cardScaled = false;
+        _scaleAnimVersion++;
+        _springAnimating = false;
+        CardHost.Opacity = 1;
+
+        // 卡片按钮状态同步（PockAi 卡）
+        if (_cardMap.TryGetValue("pockai", out var pock))
+        {
+            pock.OnDeactivated();
+        }
+
+        return true;
+    }
+
+    #endregion
+
     #region 窗口层级
 
     /// <summary>
@@ -512,7 +752,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         // （正常态标题栏不可拖，一旦出屏就再也拉不回来——「卡在右边」的来源）。
         // 收起态有自己的拖动钳制（允许半露 40px），这里不管；拖动期也不管（0.10.1 抑制）。
         // EnsureOnScreen 内部 SetPosition 会再触发本事件，第二次已在界内 no-op，无死循环。
-        if (_ready && !_collapsed && !_drag.IsDragging && !_position.IsSnapping)
+        if (_ready && !_collapsed && !_drag.IsDragging && !_position.IsSnapping && !_springAnimating)
         {
             _position.EnsureOnScreen(fullyVisible: true);
         }
@@ -526,7 +766,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     {
         // 拖动中不启动归位计时器：拖一半慢下来 250ms 就会把窗口吸到右缘，
         // 继续拖又跳回（0.10.1 修「停一下就跳」）；松手 SaveBounds 统一收尾
-        if (!_ready || _position.IsSnapping || _drag.IsDragging)
+        // 0.11.0.0-dev.1：PockAi 放大是临时态，动画中 / 放大中都不落盘
+        if (!_ready || _position.IsSnapping || _drag.IsDragging || _cardScaled || _springAnimating)
         {
             return;
         }
@@ -547,6 +788,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// <param name="force">true = 用户拖动收尾，绕过启动稳定期立即落盘。</param>
     public void SaveBounds(bool force = false)
     {
+        // 0.11.0.0-dev.1：放大态是临时尺寸，绝不写进配置（否则下次启动窗口变大）
+        if (_cardScaled || _springAnimating)
+        {
+            return;
+        }
+
         // 0.10.7-dev：用户明确摆位 = 启动校正退场，否则前 5 秒内拖完会被校正弹回存档点
         if (force)
         {
@@ -670,6 +917,13 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
 
         UpdateTickerVisibility();
         UpdateAnimationTimerState();
+
+        // 0.11.0.0-dev.1：PockAi 开关 / 数据源可能改变卡片显隐，菜单要跟着重建
+        if (_presentationMode is NormalStackMode normal)
+        {
+            normal.RefreshCards();
+        }
+
         ApplySizeForCurrentMode();
     }
 

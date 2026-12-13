@@ -2,7 +2,9 @@
 # 构建插件并产出两类互不掺杂的发布物（0.10.7-dev 起，代码与程序彻底分割）：
 #   1. ClassSidePocket.cipx            —— 可安装的程序包：构建产物（dll 等）+ manifest + icon + LICENSE，无源码
 #   2. ClassSidePocket-<版本>-source.zip —— 源码包：完整仓库源码 + 测试 + 文档，无构建产物
-# 用法：bash package.sh
+# 用法：bash package.sh [WITH_README=1]
+#   WITH_README=1 —— 程序包附带 README.md（dev 试用包向收包人说明功能用；
+#                    默认不带，「代码与程序分割」原则不变，正式发布保持默认）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
@@ -48,18 +50,36 @@ echo "    OK：无内部计划文档"
 echo "==> 打程序包（cipx / zip）"
 rm -f "$ROOT/ClassSidePocket.cipx" "$ROOT/ClassSidePocket.zip"
 (cd "$OUT" && zip -q -r "$ROOT/ClassSidePocket.cipx" . -x 'publish/*' -x 'src/*' -x 'README.md')
+# WITH_README=1（0.11.0.0-dev.1）：仅追加 README.md 本身；它引用的截图 GIF 不随包，
+# 离线查看时图片链接失效属预期（收包人主要看文字说明）
+if [ "${WITH_README:-0}" = "1" ]; then
+  echo "==> 附带 README.md（WITH_README=1，仅 dev 试用包；截图 GIF 不随包）"
+  (cd "$ROOT" && zip -q "$ROOT/ClassSidePocket.cipx" README.md)
+fi
 cp "$ROOT/ClassSidePocket.cipx" "$ROOT/ClassSidePocket.zip"
 
 echo "==> 打源码包（source.zip）"
 rm -f "$SRCZIP"
+# 0.11.0.3-dev1：子目录里的构建产物（verification/headless/bin|obj）和崩溃转储（core.*）
+# 之前会混进源码包（曾到 700MB+），这里一并排除。
 (cd "$ROOT" && zip -q -r "$SRCZIP" . \
-  -x 'bin/*' -x 'obj/*' -x '.git/*' \
+  -x 'bin/*' -x 'obj/*' -x '*/bin/*' -x '*/obj/*' \
+  -x 'core.*' \
+  -x '.git/*' \
   -x '*.cipx' -x '*.zip' -x 'preview.png')
 
 echo "==> 校验程序包不含源码 / 文档"
-if unzip -l "$ROOT/ClassSidePocket.cipx" | grep -qE '\bsrc/|README|CHANGELOG'; then
-  echo "错误：程序包里混入了源码或文档，代码与程序未分割干净。" >&2
-  exit 1
+# WITH_README=1 时 README.md 显式放行，源码与 CHANGELOG 仍然禁止
+if [ "${WITH_README:-0}" = "1" ]; then
+  if unzip -l "$ROOT/ClassSidePocket.cipx" | grep -qE '\bsrc/|CHANGELOG'; then
+    echo "错误：程序包里混入了源码或文档，代码与程序未分割干净。" >&2
+    exit 1
+  fi
+else
+  if unzip -l "$ROOT/ClassSidePocket.cipx" | grep -qE '\bsrc/|README|CHANGELOG'; then
+    echo "错误：程序包里混入了源码或文档，代码与程序未分割干净。" >&2
+    exit 1
+  fi
 fi
 if unzip -l "$SRCZIP" | grep -qE 'bin/.*\.dll|\.git/'; then
   echo "错误：源码包里混入了构建产物或仓库数据库。" >&2
