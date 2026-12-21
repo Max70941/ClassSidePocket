@@ -48,13 +48,23 @@ internal static class SettingsMotionTests
                 var animation = ExpanderExt.GetExpanderAnimationType(expander);
                 Console.WriteLine($"Level {mode}, expander '{animation}'");
                 Check(mode != 0 || string.IsNullOrEmpty(animation), "Expander when disabled");
-                if (mode != 0 && Environment.GetCommandLineArgs().Contains("--fluent-avalonia"))
-                    Check(animation == "FluentV2", "FluentV2 slide missing");
+                Check(string.IsNullOrEmpty(animation), "ExpanderExt must not own the section animation");
                 expander.IsExpanded = false;
                 Wait(40);
                 expander.IsExpanded = true;
                 Wait(350);
                 Check(expander.IsExpanded, "Interrupted expansion");
+                for (var click = 0; click < 12; click++)
+                {
+                    expander.IsExpanded = click % 2 == 0;
+                    Wait(8);
+                }
+                expander.IsExpanded = false;
+                Wait(260);
+                Check(!expander.IsExpanded &&
+                      !expander.GetVisualDescendants().OfType<ContentPresenter>()
+                          .Any(x => x.Classes.Contains("sectionContent") && x.IsEffectivelyVisible),
+                    "Rapid collapse left visible content");
                 Check(root.GetVisualDescendants().OfType<StackPanel>().Any(x => x.Classes.Contains("animated-intro")) == (mode == 2), "Intro level");
                 Check(PocketMotion.FadeDuration.TotalMilliseconds == (mode > 0 ? 83 : 0), "Feedback duration");
                 void Settled(int i)

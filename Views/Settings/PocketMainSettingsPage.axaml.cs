@@ -56,15 +56,17 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         {
             < 250 => 1, < 535 => 2, _ => 4
         };
-        InkPicker.AttachedToVisualTree += (_, _) =>
+        // ClassIsland 已加载原生取色器主题。普通 Avalonia 需要在首次测量之前补齐独立的取色器资源。
+        if (Application.Current?.TryGetResource(typeof(ColorPicker), ActualThemeVariant, out _) != true)
         {
-            // ClassIsland 已提供原生模板。仅在缺少模板的普通 Avalonia 主题中局部加载。
-            if (!InkPicker.TryFindResource(typeof(ColorPicker), ActualThemeVariant, out _))
-                InkPicker.Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://ClassSidePocket/"))
-                {
-                    Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml")
-                });
-        };
+            Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://ClassSidePocket/"))
+            {
+                Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml")
+            });
+            if (this.TryFindResource(typeof(ColorPicker), ActualThemeVariant, out var theme)
+                && theme is Avalonia.Styling.ControlTheme pickerTheme)
+                InkPicker.Theme = pickerTheme;
+        }
         InkPicker.ColorChanged += (_, e) =>
         {
             if (_loading || _syncingInk || PocketPlugin.Current is not { } plugin) return;

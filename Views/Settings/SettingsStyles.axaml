@@ -49,14 +49,6 @@
     <Style Selector="Expander.pocketSection">
         <Setter Property="CornerRadius" Value="8"/>
     </Style>
-    <!-- FluentV2 由 FluentAvalonia 的模板提供。普通 Avalonia 模板没有动画所需的裁剪层。 -->
-    <Style Selector=".fluentMotion Expander.pocketSection">
-        <Setter Property="Theme" Value="{DynamicResource ExpanderWinUIAnimationStyle}"/>
-        <Setter Property="fa:ExpanderExt.ExpanderAnimationType" Value="FluentV2"/>
-    </Style>
-    <Style Selector=".motionOff Expander.pocketSection">
-        <Setter Property="fa:ExpanderExt.ExpanderAnimationType" Value=""/>
-    </Style>
     <Style Selector="Expander.pocketSection /template/ Border#ExpanderContent">
         <Setter Property="Background" Value="{DynamicResource ExpanderHeaderBackground}"/>
     </Style>
@@ -234,6 +226,23 @@
     </Style>
     <Style Selector=".modernSettings local|SettingsSection Border.card > StackPanel">
         <Setter Property="Spacing" Value="0"/>
+    </Style>
+    <!-- 内容由 Expander 同步收放，动画只作用于已测量内容，避免快速连点时留下高度或裁剪状态。 -->
+    <Style Selector="ContentPresenter.sectionContent">
+        <Setter Property="Opacity" Value="0"/>
+        <Setter Property="RenderTransform" Value="translate(0px, -6px)"/>
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+                <TransformOperationsTransition Property="RenderTransform"
+                                               Duration="{x:Static motion:PocketMotion.FastDuration}"
+                                               Easing="{x:Static motion:PocketMotion.Entrance}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Expander.pocketSection:expanded ContentPresenter.sectionContent">
+        <Setter Property="Opacity" Value="1"/>
+        <Setter Property="RenderTransform" Value="translate(0px, 0px)"/>
     </Style>
     <Style Selector="local|SettingsSection">
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>

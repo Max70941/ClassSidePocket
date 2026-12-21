@@ -36,9 +36,6 @@ internal static class SettingsLayout
         void ResolveTheme()
         {
             root.Classes.Set("motionOff", !PocketMotion.Enabled);
-            root.Classes.Set("fluentMotion", PocketMotion.Enabled &&
-                root.TryFindResource("ExpanderWinUIAnimationStyle", root.ActualThemeVariant, out var theme) &&
-                theme is Avalonia.Styling.ControlTheme);
             // 仅映射本插件自己的资源名，宿主未提供时沿用明暗主题备用色。
             void Brush(string local, string host)
             {
