@@ -3,6 +3,8 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Controls.Primitives;
+using ClassSidePocket.PresentationModes;
 using Avalonia.Media;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -14,6 +16,8 @@ using ClassSidePocket.Services.Weather;
 using ClassSidePocket.Services.Ai;
 using Avalonia.Media.Imaging;
 using ClassSidePocket.Views;
+using ClassSidePocket.Views.Settings;
+using Avalonia.VisualTree;
 
 internal static class DesktopCards
 {
@@ -50,7 +54,11 @@ internal static class DesktopCards
         else
             app.UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
         app.SetupWithoutStarting();
-        Application.Current!.Styles.Add(new FluentTheme());
+        if (Environment.GetCommandLineArgs().Contains("--fluent-avalonia"))
+            Application.Current!.Styles.Add(new FluentAvalonia.Styling.FluentAvaloniaTheme
+                { PreferSystemTheme = false, PreferUserAccentColor = false });
+        else
+            Application.Current!.Styles.Add(new FluentTheme());
         var plugin = new PocketPlugin();
         var config = typeof(PocketPlugin).BaseType!.GetProperty("PluginConfigFolder")!;
         config.SetValue(plugin, output);
@@ -70,10 +78,27 @@ internal static class DesktopCards
 
         var sample = Environment.GetCommandLineArgs().Contains("--sample");
         typeof(AiIslandBridge).GetProperty("Current")!.SetValue(null,
-            new AiIslandStatus(AiIslandLevel.Deep, "2.1.0.12", true, true, true));
+            new AiIslandStatus(AiIslandLevel.Deep, "2.1.0.32", true, true, true));
         settings.Ai.Backend = AiBackend.AiIslandApi;
         settings.Features.Ai = settings.Ai.PockAi.Enabled = true;
         settings.Ai.PockAi.ShowScreenshotButton = settings.Ai.PockAi.ShowVoiceButton = true;
+        if (Environment.GetCommandLineArgs().Contains("--motion"))
+        {
+            typeof(PocketPlugin).GetProperty("Current")!.SetValue(null, plugin);
+            SettingsMotionTests.Run(plugin, output);
+            return;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--audit"))
+        {
+            typeof(PocketPlugin).GetProperty("Current")!.SetValue(null, plugin);
+            SettingsAudit.Run(plugin,output);
+            return;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--preferences"))
+        {
+            CheckPreferences(plugin, output);
+            return;
+        }
         Window? underlay = null;
         if (sample)
         {
@@ -183,6 +208,7 @@ internal static class DesktopCards
         }
         UseSampleWeather();
         Shot("time");
+        SettingsAudit.TestClockAndPosition(window, time, settings);
         if (window.GetBrush("SidebarBackgroundBrush") is not ISolidColorBrush background || background.Color.R < 200)
             throw new Exception("Light theme");
         combo.IsDropDownOpen = true;
@@ -268,7 +294,7 @@ internal static class DesktopCards
         if (frames)
             for (int i = 1; i <= 5; i++)
             {
-                drawSheet.Invoke(window.Sheets, new object[] { i / 5d });
+                drawSheet.Invoke(window.Sheets, new object[] { PocketMotion.FastMs * i / 5d });
                 Shot($"sheet-{i:D2}");
             }
         Settle();
@@ -282,7 +308,7 @@ internal static class DesktopCards
         if (frames)
             for (int i = 1; i <= 4; i++)
             {
-                drawSheet.Invoke(window.Sheets, new object[] { i / 4d });
+                drawSheet.Invoke(window.Sheets, new object[] { PocketMotion.FastMs * i / 4d });
                 Shot($"sheet-{i + 5:D2}");
             }
         Settle();
@@ -290,17 +316,75 @@ internal static class DesktopCards
         Click(settingsButton);
         Settle();
         window.Sheets.Backdrop_OnPointerPressed(sheet);
-        drawSheet.Invoke(window.Sheets, new object[] { 0.5 });
+        drawSheet.Invoke(window.Sheets, new object[] { PocketMotion.FadeMs * 0.5 });
         var intermediate = sheet.Opacity;
         Click(settingsButton);
         if (intermediate is <= 0 or >= 1 || sheet.Opacity != intermediate) throw new Exception("Reopen jumped");
         Settle();
         if (!sheet.IsVisible || body.Children.Count != 1 || sheet.Opacity != 1 || !sheetCard.IsHitTestVisible)
             throw new Exception("Reopened sheet was lost");
+        SettingsAudit.EditCardSheet(body);
         Click(window.FindControl<Button>("SheetOkButton")!);
         Settle();
         if (sheet.IsVisible || settings.Ai.Backend != AiBackend.AiIslandApi || !settings.Ai.PockAi.Enabled)
             throw new Exception("Settings save");
+        // 仅用模拟快照驱动卡片，未安装服务时也能验证同步、显示与数据隔离。
+        var pock = (PockAiCard)host.Content!;
+        SettingsAudit.CheckCardSheet(pock,settings,output);
+        var agentButton = pock.FindControl<Button>("AgentButton")!;
+        var flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var cardType = typeof(PockAiCard);
+        input.Text = "本地草稿";
+        Click(agentButton);
+        var firstId = Guid.NewGuid();
+        var secondId = Guid.NewGuid();
+        object Snapshot(Guid current)
+        {
+            var turn = new { Prompt = "请整理这份讲义的重点", Answer = "重点是理解平面镜成像的特点，并能用光路图解释成像原理。",
+                Status = "Completed", ReasoningLevel = "Low", Attachments = new[] { new { Name = "光学讲义.pdf" } } };
+            var sessions = new[] {
+                new { Id = firstId, Title = "八年级物理 · 光的反射", WorkspacePath = @"C:\示例\物理备课", Turns = new[] { turn } },
+                new { Id = secondId, Title = "周五课堂小测", WorkspacePath = "", Turns = new[] { turn with { Prompt = "准备小测", Answer = "已准备" } } }
+            };
+            return typeof(AiIslandBridge).GetMethod("ReadHistory", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, new object[] { new { Status = "Completed", CurrentSessionId = current,
+                    DefaultReasoningLevel = "High", Sessions = sessions, CurrentContext = new { UsedTokens = 8192, LimitTokens = 32768 } } })!;
+        }
+        void Sync(Guid current) => cardType.GetMethod("ApplyHistory", flags)!.Invoke(pock, new[] { Snapshot(current) });
+        cardType.GetField("_model", flags)!.SetValue(pock, "DeepSeek-V3.2");
+        Sync(firstId);
+        if (!pock.FindControl<TextBlock>("RuntimeText")!.Text!.Contains("25%") ||
+            !pock.FindControl<TextBlock>("RuntimeText")!.Text!.Contains("高") ||
+            pock.FindControl<TextBlock>("WorkspaceName")!.Text != "物理备课")
+            throw new Exception("Session metadata");
+        var add = cardType.GetMethod("AddLocalFile", flags)!;
+        add.Invoke(pock, new object[] { Path.Combine(AppContext.BaseDirectory, "pockheadless.deps.json") });
+        add.Invoke(pock, new object[] { Path.Combine(AppContext.BaseDirectory, "pockheadless.runtimeconfig.json") });
+        if (!pock.FindControl<TextBlock>("AttachmentText")!.Text!.Contains("、")) throw new Exception("Multi-file draft");
+        Click(pock.FindControl<Button>("AttachmentClearButton")!);
+        window.SetStatus("");
+        Shot("agent");
+        Click(pock.FindControl<Button>("WorkspaceButton")!);
+        Settle();
+        Shot("workspace");
+        window.Sheets.Close();
+        Settle();
+        Click(pock.FindControl<Button>("SessionsButton")!);
+        Settle();
+        Shot("sessions");
+        if (Environment.GetCommandLineArgs().Contains("--api-types") &&
+            body.Children.OfType<StackPanel>().Single().Children.OfType<Grid>().Sum(row => row.Children.Count) != 4)
+            throw new Exception("Missing session actions");
+        window.Sheets.Close();
+        Settle();
+        add.Invoke(pock, new object[] { Path.Combine(AppContext.BaseDirectory, "pockheadless.deps.json") });
+        Sync(secondId);
+        if (pock.FindControl<Border>("AttachmentBar")!.IsVisible ||
+            pock.FindControl<TextBlock>("SessionText")!.Text != "周五课堂小测") throw new Exception("Session isolation");
+        Click(agentButton);
+        if (input.Text != "本地草稿" || cardType.GetField("_history", flags)!.GetValue(pock) != null)
+            throw new Exception("Chat restoration");
+        input.Text = "";
         window.SetStatus("");
         window.Width = 240;
         window.Height = 260;
@@ -337,8 +421,12 @@ internal static class DesktopCards
             SelectCard(id);
             Settle();
             Shot(id);
+            if (host.Content is NoticesCard notices)
+                SettingsAudit.TestNotices(window,notices,settings);
         }
         var timetable = (TimetableCard)host.Content!;
+        if (window.Width != settings.Timetable.TimetableWidth || window.Height != settings.Timetable.TimetableHeight)
+            throw new Exception("Timetable size");
         var data = new TimetableViewModel { PlanName = "周一 · 上午", HasPlan = true, StatusLine = "下一节  英语  10:00" };
         var subjects = new[] { "语文", "数学", "大课间", "英语", "物理" };
         for (var i = 0; i < subjects.Length; i++)
@@ -354,23 +442,96 @@ internal static class DesktopCards
         }
         var deps = (TimetableViewDeps)typeof(TimetableCard).GetMethod("BuildDeps", BindingFlags.NonPublic | BindingFlags.Instance)!
             .Invoke(timetable, null)!;
+        settings.Timetable.FontScale = 1.25;
+        var scaled = (TimetableViewDeps)typeof(TimetableCard).GetMethod("BuildDeps", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .Invoke(timetable, null)!;
+        if (Math.Abs(scaled.FontNormal - deps.FontNormal * 1.25) > .01) throw new Exception("Timetable font scale");
+        settings.Timetable.FontScale = 1;
         new FullTimetableView(timetable.FindControl<StackPanel>("ListHost")!).Rebuild(data, deps);
         Shot("lessons");
         settings.PresentationModeKey = "swipe";
         window.ApplyPresentationMode();
         SelectCard("pockai");
+        if (host.Opacity >= 1) throw new Exception("Swipe gradient did not start");
         using (var delay = new CancellationTokenSource(TimeSpan.FromMilliseconds(240)))
             Dispatcher.UIThread.MainLoop(delay.Token);
         Shot("swipe");
         var intro = (ChatStart)((PockAiCard)host.Content!).FindControl<StackPanel>("AiChatPanel")!.Children.Single();
         if (!intro.FindControl<StackPanel>("Suggestions")!.IsVisible)
             throw new Exception("Missing suggestions after switching cards");
+        settings.SwipeLayeredGradient = false;
         SelectCard("panel");
+        if (host.Opacity != 1) throw new Exception("Swipe gradient was not disabled");
+        settings.SwipeLayeredGradient = true;
         settings.PresentationModeKey = "normal";
         window.ApplyPresentationMode();
         if (host.Opacity != 1 || host.RenderTransform != null)
             throw new Exception("Stale swipe transform");
         settings.Appearance.Theme = SidebarTheme.White;
+        settings.Typography.FontColor = "#125289";
+        window.ApplyAppearance();
+        Shot("ink");
+        if (title.Foreground is not ISolidColorBrush ink || ink.Color != Color.Parse("#125289"))
+            throw new Exception($"Custom font color: {title.Foreground}");
+        settings.Typography.FontColor = "#80125289";
+        window.ApplyAppearance();
+        if (ink.Color != Color.Parse("#80125289") ||
+            window.GetBrush("SidebarSubtleBrush") is not ISolidColorBrush { Color.A: 111 })
+            throw new Exception("Card ink alpha");
+        settings.Typography.FontColor = "#125289";
+        window.ApplyAppearance();
+        var companions = (Dictionary<string, PocketWindow>)typeof(PocketWindow)
+            .GetField("_companions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+        void ChangeMode(string key)
+        {
+            settings.PresentationModeKey = key;
+            window.ApplyPresentationMode();
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+        }
+        ChangeMode("multi");
+        Console.WriteLine("Companions: " + string.Join(",", companions.Keys));
+        if (companions.Count != 5 || companions.Values.Any(c => !c.IsVisible)) throw new Exception("Independent windows");
+        settings.Features.Panel = settings.Features.Shortcuts = settings.Features.Notices = false;
+        window.ApplyAppearance();
+        if (companions.Keys.Any(id => id is "panel" or "shortcuts" or "notices") || companions.Count != 2)
+            throw new Exception("Disabled companion cards");
+        settings.Features.Panel = settings.Features.Shortcuts = settings.Features.Notices = true;
+        window.ApplyAppearance();
+        if (companions.Count != 5) throw new Exception("Re-enabled companion cards");
+        var aiChild = companions["pockai"];
+        aiChild.Width = 416;
+        aiChild.SaveBounds(true);
+        Click(settingsButton);
+        if (!aiChild.Sheets.IsOpen || window.Sheets.IsOpen) throw new Exception("Sheet went to wrong window");
+        aiChild.Sheets.Close();
+        window.Hide();
+        if (companions.Values.Any(c => c.IsVisible)) throw new Exception("Hidden group");
+        window.Show();
+        settings.Features.Clock = false;
+        window.ApplyAppearance();
+        if (companions.Count != 4 || ((ICard)host.Content!).Id == "time") throw new Exception("Disabled primary");
+        settings.Features.Clock = true;
+        window.ApplyAppearance();
+        ChangeMode("sidebar");
+        if (companions.Count != 0) throw new Exception("Window leak");
+        var previousWidth = settings.Width;
+        settings.SidebarWidth = 310;
+        window.ApplySizeForCurrentMode(true);
+        Shot("sidebar");
+        Click(window.FindControl<Button>("CollapseButton")!);
+        Settle();
+        if (window.Width != 8 || !window.FindControl<Border>("DockHandleBar")!.IsVisible)
+            throw new Exception("Sidebar did not retract");
+        typeof(PocketWindow).GetMethod("SlideSidebar", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object[]{ true });
+        Settle();
+        if (window.Width != 310 || settings.Width != previousWidth) throw new Exception("Sidebar geometry");
+        ChangeMode("multi");
+        if (companions["pockai"].Width != 416) throw new Exception("Independent size was lost");
+        ChangeMode("normal");
+        settings.Typography.FontColor = "";
+        window.ApplyAppearance();
+        if (title.Foreground is ISolidColorBrush original && original.Color == Color.Parse("#125289")) throw new Exception("Color reset");
         settings.Appearance.UseAcrylic = false;
         settings.Appearance.Opacity = 100;
         window.ApplyAppearance();
@@ -385,5 +546,202 @@ internal static class DesktopCards
         window.Sheets.Open("关窗测试", new TextBlock());
         window.Close();
         if (sheet.IsVisible || body.Children.Count > 0) throw new Exception("Closing window left an active sheet");
+        settings.IsCollapsed = false;
+        settings.TrayIconEnabled = false;
+        settings.PresentationModeKey = "multi";
+        var reopened = new PocketWindow(plugin);
+        reopened.Show();
+        Dispatcher.UIThread.RunJobs();
+        var restored = (Dictionary<string, PocketWindow>)typeof(PocketWindow)
+            .GetField("_companions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(reopened)!;
+        if (restored.Count != 5 || restored["pockai"].Width != 416) throw new Exception("Restart did not restore multi");
+        reopened.Close();
+        if (restored.Count != 0) throw new Exception("Closing group leaked children");
+        CheckPreferences(plugin, output);
+        Console.WriteLine("Desktop checks passed");
+    }
+
+    private static void CheckPreferences(PocketPlugin plugin, string output)
+    {
+        var settings = plugin.Settings;
+        settings.Appearance.BackgroundImagePath = "";
+        static void Click(Button button) => button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        typeof(PocketPlugin).GetProperty("Current")!.SetValue(null, plugin);
+        var mainPage = new ClassSidePocket.Views.Settings.PocketMainSettingsPage();
+        var cardsPage = new ClassSidePocket.Views.Settings.PocketCardsSettingsPage();
+        var options = new Window { Width = 350, Height = 550, Content = mainPage };
+        options.Show();
+        void PreviewOptions(string name)
+        {
+            Dispatcher.UIThread.RunJobs();
+            options.UpdateLayout();
+            using var previous = options.CaptureRenderedFrame();
+            Dispatcher.UIThread.RunJobs();
+            using var frame = options.CaptureRenderedFrame()!;
+            frame.Save(Path.Combine(output, name + ".png"));
+        }
+        void WaitForLayout()
+        {
+            Dispatcher.UIThread.RunJobs();
+            options.UpdateLayout();
+            using var wait = new CancellationTokenSource(TimeSpan.FromMilliseconds(380));
+            Dispatcher.UIThread.MainLoop(wait.Token);
+        }
+        var toggle = mainPage.FindControl<Button>("LayoutToggle")!;
+        var appearance = mainPage.FindControl<SettingsSection>("AppearanceSection")!;
+        WaitForLayout();
+        PreviewOptions("preferences");
+        options.Width = 860;
+        options.Height = 840;
+        PreviewOptions("preferences-home");
+        options.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+        WaitForLayout();
+        PreviewOptions("preferences-dark");
+        options.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
+        Click(toggle);
+        WaitForLayout();
+        PreviewOptions("preferences-old");
+        if (!settings.UseClassicSettings || mainPage.GetVisualDescendants().OfType<Expander>().Any())
+            throw new Exception("Classic settings not active");
+        Click(toggle);
+        options.Width = 350;
+        options.Height = 550;
+        WaitForLayout();
+        var expander = appearance.GetVisualDescendants().OfType<Expander>().First();
+        expander.IsExpanded = true;
+        WaitForLayout();
+        if (!appearance.IsExpanded) throw new Exception("Section state");
+        PreviewOptions("preferences-appearance");
+        var box = mainPage.FindControl<ComboBox>("ThemeCombo")!;
+        if (Grid.GetRow(box) != 1) throw new Exception("Narrow preference row");
+        options.Width = 860;
+        WaitForLayout();
+        PreviewOptions("preferences-wide");
+        var acrylic = mainPage.FindControl<CheckBox>("AcrylicCheck")!;
+        var acrylicBefore = settings.Appearance.UseAcrylic;
+        var target = acrylic.TranslatePoint(new Point(acrylic.Bounds.Width - 27, acrylic.Bounds.Height / 2), options)!.Value;
+        void ClickSwitch()
+        {
+            options.MouseDown(target, Avalonia.Input.MouseButton.Left);
+            options.MouseUp(target, Avalonia.Input.MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+        }
+        ClickSwitch();
+        if (settings.Appearance.UseAcrylic == acrylicBefore) throw new Exception("Toggle did not apply");
+        ClickSwitch();
+        if (settings.Appearance.UseAcrylic != acrylicBefore) throw new Exception("Toggle did not restore");
+        if (Grid.GetRow(box) != 0) throw new Exception("Wide preference row");
+        options.Width = 320;
+        PreviewOptions("preferences-min");
+        if (Grid.GetRow(box) != 1) throw new Exception("Minimum preference row");
+        options.Width = 350;
+        appearance.IsExpanded = false;
+        mainPage.FindControl<SettingsSection>("TypographySection")!.IsExpanded = true;
+        WaitForLayout();
+        var inputColor = mainPage.FindControl<ColorPicker>("InkPicker")!;
+        if (TypographySettings.TryFontColor("#xyz", out _) || TypographySettings.TryFontColor("#1234567", out _))
+            throw new Exception("Invalid ink accepted");
+        inputColor.Color = Color.Parse("#1252ab");
+        if (settings.Typography.FontColor != "#1252AB") throw new Exception("RGB picker");
+        inputColor.Color = Color.Parse("#800067C0");
+        if (settings.Typography.FontColor != "#800067C0") throw new Exception("Alpha picker");
+        inputColor.Color = Color.Parse("#0ACBFA");
+        mainPage.FindControl<RadioButton>("ModeSidebarRadio")!.IsChecked = true;
+        if (settings.PresentationModeKey != "sidebar") throw new Exception("Sidebar settings");
+        options.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+        options.UpdateLayout();
+        var scroll = mainPage.FindControl<ScrollViewer>("MainSettingsScroll")!;
+        var colorY = inputColor.TranslatePoint(default, (Control)scroll.Content!)!.Value.Y;
+        scroll.Offset = new Vector(0, Math.Max(0, colorY - 300));
+        WaitForLayout();
+        PreviewOptions("preferences-color");
+        if (Environment.GetCommandLineArgs().Contains("--fluent-avalonia"))
+        {
+            options.Width = 610;
+            options.Height = 820;
+            options.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Dark;
+            WaitForLayout();
+            var center = inputColor.TranslatePoint(new Point(inputColor.Bounds.Width / 2, inputColor.Bounds.Height / 2), options)!.Value;
+            options.MouseMove(center);
+            options.MouseDown(center, Avalonia.Input.MouseButton.Left);
+            options.MouseUp(center, Avalonia.Input.MouseButton.Left);
+            WaitForLayout();
+            PreviewOptions("preferences-picker");
+            var flyout = inputColor.GetVisualDescendants().OfType<Button>().FirstOrDefault()?.Flyout as Flyout;
+            if (flyout is not { IsOpen: true, Content: Control panel } || TopLevel.GetTopLevel(panel) is not { } popup)
+                throw new Exception("Native color popup did not open");
+            var spectrum = panel.GetVisualDescendants().OfType<ColorSpectrum>().First(x => x.IsEffectivelyVisible);
+            var samplePoint = spectrum.TranslatePoint(new Point(spectrum.Bounds.Width * .3, spectrum.Bounds.Height * .35), popup)!.Value;
+            popup.MouseMove(samplePoint);
+            popup.MouseDown(samplePoint, Avalonia.Input.MouseButton.Left);
+            popup.MouseUp(samplePoint, Avalonia.Input.MouseButton.Left);
+            WaitForLayout();
+            if (settings.Typography.FontColor == "#0ACBFA" ||
+                settings.Typography.FontColor != TypographySettings.FormatFontColor(inputColor.Color))
+                throw new Exception("Spectrum did not update ink");
+            foreach (var i in new[] { 1, 2, 0 })
+            {
+                inputColor.SelectedIndex = i;
+                WaitForLayout();
+                if (inputColor.SelectedIndex != i) throw new Exception("Picker tab " + i);
+            }
+            flyout.Hide();
+            options.Width = 350;
+            options.Height = 550;
+            options.RequestedThemeVariant = Avalonia.Styling.ThemeVariant.Light;
+        }
+        Click(mainPage.FindControl<Button>("ResetInkButton")!);
+        if (settings.Typography.FontColor != "") throw new Exception("Reset custom color");
+        options.Content = cardsPage;
+        WaitForLayout();
+        PreviewOptions("preferences-cards");
+        cardsPage.FindControl<TabStrip>("CardsTabControl")!.SelectedIndex = 2;
+        WaitForLayout();
+        PreviewOptions("preferences-ai");
+        cardsPage.FindControl<SettingsSection>("AISection")!.IsExpanded = false;
+        cardsPage.FindControl<SettingsSection>("ApiSection")!.IsExpanded = true;
+        WaitForLayout();
+        PreviewOptions("preferences-api");
+        var prompt = cardsPage.FindControl<TextBox>("AiPromptBox")!;
+        var originalPrompt = settings.Ai.SystemPrompt;
+        prompt.Text = "unsaved sample prompt";
+        var cardsToggle = cardsPage.FindControl<Button>("LayoutToggle")!;
+        Click(cardsToggle);
+        WaitForLayout();
+        PreviewOptions("preferences-ai-old");
+        Click(cardsToggle);
+        WaitForLayout();
+        if (settings.UseClassicSettings || settings.Ai.SystemPrompt != originalPrompt ||
+            prompt.Text != "unsaved sample prompt" || cardsPage.FindControl<TabStrip>("CardsTabControl")!.SelectedIndex != 2)
+            throw new Exception("Layout switch changed AI draft or selection");
+        AdminUnlockSession.Lock();
+        settings.AdminPasswordHash = "test-lock";
+        var lockedPage = new PocketCardsSettingsPage();
+        options.Content = lockedPage;
+        lockedPage.FindControl<TabStrip>("CardsTabControl")!.SelectedIndex = 2;
+        WaitForLayout();
+        Click(lockedPage.FindControl<Button>("LayoutToggle")!);
+        WaitForLayout();
+        if (lockedPage.FindControl<StackPanel>("AiFieldsPanel")!.IsEnabled ||
+            !lockedPage.FindControl<StackPanel>("AiLockPanel")!.IsVisible) throw new Exception("Lock lost on layout switch");
+        settings.AdminPasswordHash = "";
+        var metrics = new ClassSidePocket.Views.Settings.WindowSettingsWindow { Width = 350, Height = 545 };
+        metrics.Show();
+        WaitForLayout();
+        if (!metrics.Classes.Contains("classicSettings")) throw new Exception("Layout preference not restored");
+        Click(metrics.FindControl<Button>("LayoutToggle")!);
+        WaitForLayout();
+        if (!metrics.Classes.Contains("modernSettings") || !lockedPage.Classes.Contains("modernSettings"))
+            throw new Exception("Settings windows did not synchronize");
+        options.Close();
+        using (var wait = new CancellationTokenSource(TimeSpan.FromMilliseconds(250)))
+            Dispatcher.UIThread.MainLoop(wait.Token);
+        Dispatcher.UIThread.RunJobs();
+        using var preview = metrics.CaptureRenderedFrame()!;
+        preview.Save(Path.Combine(output, "preferences-window.png"));
+        metrics.Close();
+        typeof(PocketPlugin).GetProperty("Current")!.SetValue(null, null);
+        Console.WriteLine("Preferences checks passed");
     }
 }
