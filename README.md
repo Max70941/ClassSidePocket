@@ -35,7 +35,7 @@
 | **时间** | 时：分：秒、日期星期、天气（实时同步 ClassIsland 档案） |
 | **快捷方式** | 文件 / 文件夹 / 程序 / 网址磁贴，一键打开 |
 | **控制面板** | ClassIsland 功能入口（课表、档案、设置……），可自定义入口列表；检测到 AIIsland 2.0.0.0+ 时自动补「AIIsland 助手」「AIIsland 设置」两个入口 |
-| **AI 问答** | 三种数据来源互不干扰：**自定义 API**（OpenAI Chat Completions 兼容）/ **跟随 AIIsland 配置**（实时读 `aisettings.json`，对方换 Key 自动跟上）/ **直连 AIIsland 公开 API**（1.9.0.0+，Key 与模型由 AIIsland 管理；2.0.0.0+ 预留思考过程与 Agent 交互；0.11.0.2 起 PockAi 可把任务 / 文件 / 截图投递给岛上助手执行；0.11.0.3 起普通问答支持信息不足时的选项追问）。启动时只读检测 AIIsland 安装状态与版本（可关）；token 限额；PIN 解锁保护；回复支持 Markdown 渲染（加粗 / 斜体 / 行内代码 / 列表 / 代码块，可在设置里开关）。AIIsland 2.0.0.0+ 用户可在设置里启用隐藏形态 **PockAi 问答**（详见版本迭代 0.11.0.0-dev.1） |
+| **AI 问答** | 三种数据来源互不干扰：**自定义 API**（OpenAI Chat Completions 兼容）/ **跟随 AIIsland 配置**（实时读 `aisettings.json`，对方换 Key 自动跟上）/ **直连 AIIsland 公开 API**（1.9.0.0+，Key 与模型由 AIIsland 管理；0.11.0.2 起 PockAi 可把任务 / 文件 / 截图投递给岛上助手执行；0.11.0.3 起普通问答支持信息不足时的选项追问）。启动时只读检测 AIIsland 安装状态与版本（可关）；token 限额；PIN 解锁保护；回复支持 Markdown 渲染（加粗 / 斜体 / 行内代码 / 列表 / 代码块，可在设置里开关）。AIIsland 2.0.0.0+ 用户可在设置里启用隐藏形态 **PockAi 问答**（详见版本迭代 0.11.0.0-dev.1） |
 | **通知事项** | 事件清单 + 发送到 ClassIsland 提醒；支持**每节课下课循环提醒**——每条通知可三选一：直到第 N 节课（0 = 全天）/ 在 N 节课后结束 / 直到某时刻前，并可勾选「明天仍然提醒」 |
 | **课表** | 当天完整课表：当前节强调色高亮 + 行内实时进度条、课间行独立倒计时、可隐藏已结束节次、放学后按设置切到明天课表 |
 
@@ -87,16 +87,28 @@
 - **托盘菜单**：注册进 ClassIsland 托盘的「更多选项」——显示 / 隐藏 / 退出 Side Pocket
 - **通知条**：新通知到达时顶部滚动提示动画（收起态自动暂停省电）
 
-### 呈现模式（0.10 新架构）
+### 呈现模式
 
 | key | 模式 | 状态 |
 |---|---|---|
 | `normal` | 普通卡片选择（下拉切换） | ✅ 已实现，与 0.9.x 行为等价 |
 | `swipe` | 卡包模式：滚轮 / 触摸横滑翻页，新卡滑入动画 | ✅ 0.10.3-dev 实装，设置页可选 |
-| `multi` | 窗口模式：每卡一窗 | ⚗️ 设置页点击仅播放形态演示，不写配置 |
-| `sidebar` | 侧边栏模式：0.9.x 老形态 | 🚧 设置页保留禁用占位，未启用、不可选 |
+| `multi` | 窗口模式 | 每张已启用的卡片独立显示，分别记住位置、大小和收起状态 |
+| `sidebar` | 侧边栏模式 | 靠右展开，移开指针自动收回，悬停或轻触边缘再次展开 |
 
-所有模式共用同一套卡片与外壳服务（`IPresentationMode`）；切换到不可用模式时由防御逻辑回落 `normal`。
+在 ClassSidePocket 设置页切换呈现模式。侧边栏可以单独调整宽度，输入文字或打开设置时会保持展开。窄窗口会将选项移到标签下方。
+
+在「字体和字号 → 字体颜色」点击色块，使用 ClassIsland 的色谱、调色板或数值页选色。右侧滑杆可调透明度。拖动时所有卡片实时预览，停止后自动保存。点击「跟随主题」恢复自动配色。菜单、提示和强调按钮保留主题配色。
+
+在「卡片设置 → AI 问答」中选择直连 AIIsland，可设置联网搜索和 Agent 思考强度。PockAi 支持图片流式回答和任务内追问。可用功能取决于已安装的 AIIsland 版本与授权，缺少图片流式接口时使用一次性图片问答。
+
+### PockAi 与岛上助手
+
+会话管理需要 AIIsland `2.1.0-alpha.34` 或提供相同接口的版本，已用 `2.1.0-alpha.52` 检查接口。卡片顶部显示当前模型。点「推理」一行可以调整新请求的推理强度并查看上下文用量。普通问答只估算最近 12 条消息。Agent 显示助手同步的上下文占比、用量和上限。
+
+点机器人进入 Agent，点对话图标可新建、切换或请求删除岛上助手会话。同步需要单独授权，内容仅在内存里使用。AIIsland 每次都在岛上助手窗口询问是否删除，默认取消。切换或删除当前对话前请先处理草稿和附件。
+
+点回形针添加文件。Agent 支持同时选择或拖入最多 5 个本机文件，发送任务后由岛上助手读取。点文件夹可绑定、更换或解除当前会话的工作区。普通问答和 Agent 的上下文分开管理。
 
 ---
 
@@ -126,7 +138,7 @@ ClassSidePocket/
 ├── PresentationModes/           IPresentationMode
 │   ├── NormalStackMode.cs       普通选择模式（已实现）
 │   ├── SwipeCardsMode.cs        卡包滑动模式（0.10.3-dev 实装）
-│   └── PlaceholderModes.cs      multi 占位（IsAvailable = false）
+│   └── MultiWindowMode.cs       每窗固定展示一张卡片
 ├── Shell/                       外壳服务层
 │   ├── Geometry/                纯函数几何（贴边 / 钳制 / 默认位置）
 │   ├── Position/                位置持久化（收起 / 展开分别保存，二次校验）
@@ -157,22 +169,27 @@ ClassSidePocket/
 
 ## 设置说明
 
-- **ClassSidePocket（主设置）**：呈现模式、主题外观、窗口尺寸与层级、字体、卡片开关、托盘菜单入口
-- **ClassSidePocket → 卡片设置**：四个标签页
-  - *通用*：快捷方式、控制面板入口
-  - *通知与提醒*：循环提醒默认值（默认提醒持续 N 节课后，0 = 不循环）、提醒罩时长、全屏遮罩
-  - *AI 问答*：数据来源（自定义 API / 跟随 AIIsland 配置 / 直连 AIIsland 公开 API）/ 接口 / Key / 模型 / 提示词 / 限额 / PIN / 回复样式（Markdown 或纯文本）（**手动保存**，不参与即时生效，避免绕过锁定校验）
-  - *课表*：启用、当前节高亮与进度条、课间行、科目全称 / 简称、明天课表策略、课表专用窗口尺寸
+主设置、卡片设置和窗口设置默认使用分组布局。点击右上角的 **旧版设置** 可切换到原来的平铺布局，点击 **返回新版** 可切回。三个页面共用同一份配置，重新打开会沿用上次的选择。
 
-每条通知的循环提醒在界面「⋯」菜单里单独设置，设置页里的数值只是默认值。
+- **主设置** 可选择呈现模式、主题、磨砂背景、字体、字号与文字颜色，也可管理卡片开关和托盘入口。
+- **窗口设置** 在主设置的「窗口大小与位置」中打开。可调整尺寸、停靠、层级、收起图标和上课时的显示策略。独立窗口记忆各卡片的位置和大小，侧边栏宽度在「呈现模式」中设置。
+- **卡片设置** 包含通用、通知与提醒、AI 问答、课表四页。通用页可设下课提示和时钟。通知页设循环提醒的默认值，单条通知可从「⋯」单独调整。
+- **AI 问答** 可选择数据来源、联网偏好与 Agent 思考强度，设置自定义 API、用量限额和问答 PIN。卡片内的设置还可调整 Markdown、放大倍数、工具按钮、文件拖放和追问。
+- 设置页沿用 ClassIsland 背景。原有分组图标在深色模式下显示白色，在浅色模式下显示黑色。当前分类用主题强调色和滑动下划线标出。
+- 动画跟随 ClassIsland。禁用时直接切换，标准档保留控件反馈、分组展开和切页动画，华丽档再启用宿主的逐项入场。
+- 普通按钮按住时显示按压状态，在按钮内松开才执行。拖出后松开可取消，也可聚焦后用空格或回车操作。
 
-**设置页实拍**——呈现模式（卡包滑动已实装）、窗口设置（小幕布实时预览）、AI 设置（跟随 AIIsland / 限额 / PIN）：
+常规设置自动保存。AI 问答页需要点击 **保存 AI 设置**，切换布局会保留尚未提交的输入。清除管理密码也需保存后生效。若问答使用管理密码解锁，请先换用其他解锁方式。
 
-<img src="docs/screenshots/presentation-modes-settings.png" width="640"/>
+[逐项检查记录与复测方法](docs/SettingsAudit.md)
 
-| 窗口设置 | AI 设置 · 连接 | AI 设置 · 限额与 PIN |
+<img src="docs/screenshots/preferences-home.png" width="640" alt="主设置分组与旧版入口"/>
+
+[字体取色器预览](docs/screenshots/preferences-picker.png) · [卡片设置浅色预览](docs/screenshots/navigation-light.png) · [卡片设置深色预览](docs/screenshots/navigation-dark.png)
+
+| 窗口设置 | AI 接口与提示词 | 旧版设置 |
 |:---:|:---:|:---:|
-| <img src="docs/screenshots/window-position-settings.png" width="250"/> | <img src="docs/screenshots/ai-settings.png" width="250"/> | <img src="docs/screenshots/ai-settings-2.png" width="250"/> |
+| <img src="docs/screenshots/preferences-window.png" width="250"/> | <img src="docs/screenshots/preferences-api.png" width="250"/> | <img src="docs/screenshots/preferences-ai-old.png" width="250"/> |
 
 ---
 
@@ -198,6 +215,8 @@ dotnet verification/pockettest/bin/Release/net8.0/pockettest.dll
 dotnet build verification/headless/headless.csproj -c Release
 dotnet verification/headless/bin/Release/net8.0/pockheadless.dll verification/headless/bin/preview
 dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --sample
+dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --motion --fluent-avalonia
+dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --audit --fluent-avalonia
 ```
 
 ---
