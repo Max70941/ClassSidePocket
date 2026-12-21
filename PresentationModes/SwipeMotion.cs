@@ -17,15 +17,11 @@ public static class SwipeMotion
     /// </summary>
     public const double HorizontalBias = 1.2;
 
-    /// <summary>滑入动画时长。</summary>
-    public static readonly TimeSpan Duration = TimeSpan.FromMilliseconds(160);
+    /// <summary>滑入动画时长（与 AIIsland 页面进入的 250ms 对齐）。</summary>
+    public static readonly TimeSpan Duration = TimeSpan.FromMilliseconds(PocketMotion.NormalMs);
 
-    /// <summary>三次缓出（ease-out cubic）：起点快、收尾慢，t ∈ [0,1]。</summary>
-    public static double Ease(double t)
-    {
-        t = Math.Clamp(t, 0, 1);
-        return 1 - Math.Pow(1 - t, 3);
-    }
+    /// <summary>AIIsland 页面进入曲线（0,0,0,1）：起点快、收尾慢，t ∈ [0,1]。</summary>
+    public static double Ease(double t) => PocketMotion.Entrance.Ease(Math.Clamp(t, 0, 1));
 
     /// <summary>
     /// 手势判定：横向位移过阈值且明显占优才算翻页。

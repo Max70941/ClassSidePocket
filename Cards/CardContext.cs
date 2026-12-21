@@ -20,7 +20,7 @@ public sealed class CardContext
 
     public required PocketBus Bus { get; init; }
 
-    public required SheetService Sheets { get; init; }
+    public required SheetService Sheets { get; set; }
 
     /// <summary>显示策略服务（通知卡片恢复显示时用）。</summary>
     public required DisplayPolicyService DisplayPolicy { get; init; }

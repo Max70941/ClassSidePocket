@@ -104,25 +104,32 @@ internal sealed class TimetableRowView
         };
         Grid.SetColumn(timeBlock, 2);
         grid.Children.Add(timeBlock);
-        if (current && row.LeftTime != null && row.End > row.Start)
+        var showRemaining = !row.IsBreak || data.ShowBreakCountdown;
+        if (current && row.LeftTime != null && row.End > row.Start && (data.ShowProgress || showRemaining))
         {
             var timeline = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 6, 0, 0) };
-            view._progress = new ScaleTransform();
-            timeline.Children.Add(new Border
+            if (data.ShowProgress)
             {
-                Background = deps.Highlight, Height = 4, CornerRadius = new CornerRadius(2),
-                Child = new Border
+                view._progress = new ScaleTransform();
+                timeline.Children.Add(new Border
                 {
-                    Background = deps.Accent, CornerRadius = new CornerRadius(2),
-                    RenderTransform = view._progress, RenderTransformOrigin = RelativePoint.TopLeft
-                }
-            });
-            view._leftText = new TextBlock
+                    Background = deps.Highlight, Height = 4, CornerRadius = new CornerRadius(2),
+                    Child = new Border
+                    {
+                        Background = deps.Accent, CornerRadius = new CornerRadius(2),
+                        RenderTransform = view._progress, RenderTransformOrigin = RelativePoint.TopLeft
+                    }
+                });
+            }
+            if (showRemaining)
             {
-                FontSize = deps.FontSmall, Foreground = deps.Foreground, Margin = new Thickness(10, 0, 0, 0)
-            };
-            Grid.SetColumn(view._leftText, 1);
-            timeline.Children.Add(view._leftText);
+                view._leftText = new TextBlock
+                {
+                    FontSize = deps.FontSmall, Foreground = deps.Foreground, Margin = new Thickness(10, 0, 0, 0)
+                };
+                Grid.SetColumn(view._leftText, 1);
+                timeline.Children.Add(view._leftText);
+            }
             Grid.SetColumn(timeline, 1);
             Grid.SetColumnSpan(timeline, 2);
             Grid.SetRow(timeline, 1);

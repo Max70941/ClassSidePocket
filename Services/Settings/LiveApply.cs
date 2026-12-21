@@ -15,7 +15,7 @@ namespace ClassSidePocket.Services.Settings;
 /// </summary>
 internal static class LiveApply
 {
-    public static void Hook(Control root, Func<bool> isLoading, Action apply)
+    public static void Hook(Control root, Func<bool> isLoading, Action apply, Func<bool>? manualPage = null)
     {
         var debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         debounce.Tick += (_, _) =>
@@ -29,7 +29,7 @@ internal static class LiveApply
 
         void Soon()
         {
-            if (isLoading())
+            if (isLoading() || manualPage?.Invoke() == true)
             {
                 return;
             }
@@ -40,7 +40,7 @@ internal static class LiveApply
 
         void Now()
         {
-            if (isLoading())
+            if (isLoading() || manualPage?.Invoke() == true)
             {
                 return;
             }
@@ -49,13 +49,14 @@ internal static class LiveApply
             apply();
         }
 
-        root.AddHandler(TextBox.TextChangedEvent, (_, _) => Soon(), RoutingStrategies.Bubble);
-        root.AddHandler(RangeBase.ValueChangedEvent, (_, _) => Now(), RoutingStrategies.Bubble);
-        root.AddHandler(SelectingItemsControl.SelectionChangedEvent, (_, _) => Now(), RoutingStrategies.Bubble);
+        // TextChanging 同步触发，窗口回填坐标时仍处于同步保护范围内。
+        root.AddHandler(TextBox.TextChangingEvent, (_, _) => Soon(), RoutingStrategies.Bubble);
+        root.AddHandler(RangeBase.ValueChangedEvent, (_, e) => { if (e.Source is Slider) Now(); }, RoutingStrategies.Bubble);
+        root.AddHandler(SelectingItemsControl.SelectionChangedEvent, (_, e) => { if (e.Source is ComboBox) Now(); }, RoutingStrategies.Bubble);
         root.AddHandler(Button.ClickEvent, (_, e) =>
         {
             // CheckBox / RadioButton 点一下会触发 Click；普通按钮由各自的事件处理
-            if (e.Source is ToggleButton)
+            if (e.Source is CheckBox or RadioButton or ToggleSwitch)
             {
                 Now();
             }
@@ -74,8 +75,13 @@ internal static class LiveApply
     public static int ParseInt(string? text, int fallback)
         => int.TryParse(text, out var value) ? value : fallback;
 
-    public static int ParseLimit(string? text)
-        => int.TryParse(text, out var value) && value > 0 ? value : 0;
+    // 输入途中不抢光标。无效字符保留上次保存值，离开字段后显示实际采用的数字。
+    public static int ReadNumber(TextBox box, double previous, int min, int max)
+    {
+        var result = Math.Clamp(ParseInt(box.Text, (int)Math.Round(previous)), min, max);
+        if (!box.IsFocused && box.Text != result.ToString()) box.Text = result.ToString();
+        return result;
+    }
 
     /// <summary>
     /// 判断某个输入框当前是否正在被编辑（避免窗口拖动同步时抢输入）。

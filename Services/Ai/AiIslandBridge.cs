@@ -29,7 +29,7 @@ public enum AiIslandLevel
     /// <summary>1.9.0.0 ≤ v &lt; 2.0.0.0：走 1.9 基础接口。</summary>
     Basic = 3,
 
-    /// <summary>≥ 2.0.0.0：新接口，深层能力（思考过程 / Agent 交互）预留。</summary>
+    /// <summary>≥ 2.0.0.0：可使用 PockAi，具体能力由接口探测决定。</summary>
     Deep = 4
 }
 
@@ -55,7 +55,7 @@ public sealed record AiIslandStatus(
         AiIslandLevel.NotInstalled => "未检测到 AIIsland（未安装）",
         AiIslandLevel.TooOld => $"版本过低 · {VersionText}（需 1.9.0.0+）",
         AiIslandLevel.Basic => $"已安装 · v{VersionText} · 基础接口（1.9）",
-        AiIslandLevel.Deep => $"已安装 · v{VersionText} · 深层接口已预留（2.0+）",
+        AiIslandLevel.Deep => $"已安装 · v{VersionText} · 支持 PockAi",
         _ => "未知"
     };
 }
@@ -82,7 +82,12 @@ public sealed record AiAgentUpdate(
     string? ToolCallId = null,
     string? ToolTarget = null,
     string? ToolOutcome = null,
-    string? ApprovalSource = null);
+    string? ApprovalSource = null,
+    AiAgentQuestion? Question = null,
+    string? CompactionStatus = null,
+    int ContextCompactions = 0);
+
+public sealed record AiAgentQuestion(Guid Id, string Text, string NextStep, IReadOnlyList<string> Options);
 
 /// <summary>
 /// 一次 Agent 任务的最终结果（0.11.0.2-dev1）。
@@ -106,11 +111,10 @@ public sealed record AiAgentReply(
 /// <item><b>只读检测</b>：只读取插件清单与版本号，绝不修改 AIIsland 的任何配置或状态。</item>
 /// <item><b>零编译依赖</b>：不引用 AIIsland 的程序集，全部通过反射调用——AIIsland 未安装 /
 /// 未启用 / 版本变化时 CSP 照常运行，不会因为类型加载失败而崩。</item>
-/// <item><b>版本分流</b>：1.9.0.0+ 走 <c>IAIIslandApi.ChatAsync</c>；2.0.0.0+ 的深层能力
-/// （ChatStreamAsync 的 Reasoning、Agent 交互选项）在本版预留，等 AI 卡重做时接。</item>
+/// <item>按已安装版本探测流式问答和 Agent 交互接口，保留早期版本的单次问答。</item>
 /// </list>
 /// </remarks>
-public static class AiIslandBridge
+public static partial class AiIslandBridge
 {
     /// <summary>AIIsland 的插件 ID（manifest.yml 的 id 字段）。</summary>
     public const string PluginId = "ClassIsland.AISmartClass";
@@ -118,7 +122,7 @@ public static class AiIslandBridge
     /// <summary>第一个开放公开 API 的版本。</summary>
     public static readonly Version MinimumVersion = new(1, 9, 0, 0);
 
-    /// <summary>新接口（深层能力预留）的起始版本。</summary>
+    /// <summary>PockAi 的最低版本。</summary>
     public static readonly Version DeepVersion = new(2, 0, 0, 0);
 
     private const string ApiTypeName = "ClassIsland.AISmartClass.PublicApi.IAIIslandApi";
@@ -239,14 +243,31 @@ public static class AiIslandBridge
         return new AiIslandStatus(level, versionText ?? "?", true, enabled, serviceAvailable);
     }
 
-    /// <summary>
-    /// 通过 AIIsland 公开 API 完成一次基础问答（ChatAsync，不带流式与思考过程）。
-    /// </summary>
-    /// <exception cref="InvalidOperationException">AIIsland 不可用 / 调用失败 / 返回失败。</exception>
+    /// <summary>按当前版本构造单次问答选项，保留未指定的 AIIsland 默认设置。</summary>
+    private static object? ChatOptions(Type api, bool? search, string? effort)
+    {
+        var type = api.Assembly.GetType(ChatOptionsTypeName);
+        if (type?.GetConstructor(Type.EmptyTypes) == null) return null;
+        var options = Activator.CreateInstance(type);
+        type.GetProperty("Description")?.SetValue(options, "ClassSidePocket 桌面卡片问答");
+        if (search.HasValue) type.GetProperty("EnableWebSearch")?.SetValue(options, search.Value);
+        if (effort is "Off" or "Auto" or "Low" or "Medium" or "High")
+        {
+            type.GetProperty("EnableDeepThinking")?.SetValue(options, effort != "Off");
+            var prop = type.GetProperty("ThinkingEffort");
+            if (prop != null && effort != "Off")
+            {
+                var target = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
+                if (target.IsEnum && target.GetField(effort)?.GetValue(null) is { } level) prop.SetValue(options, level);
+            }
+        }
+        return options;
+    }
+
     public static async Task<string> ChatAsync(
         string systemPrompt,
         string userMessage,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool? search = null, string? effort = null)
     {
         var apiType = FindApiType()
             ?? throw new InvalidOperationException(
@@ -271,7 +292,7 @@ public static class AiIslandBridge
         object? taskObject;
         try
         {
-            taskObject = method.Invoke(service, new object?[] { systemPrompt, userMessage, null, cancellationToken });
+            taskObject = method.Invoke(service, new object?[] { systemPrompt, userMessage, ChatOptions(apiType, search, effort), cancellationToken });
         }
         catch (TargetInvocationException ex)
         {
@@ -315,7 +336,8 @@ public static class AiIslandBridge
         string systemPrompt,
         string userMessage,
         Action<string, string, string> sink,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        byte[]? image = null, string? mime = null, bool? search = null, string? effort = null)
     {
         var apiType = FindApiType();
         if (apiType is null || !TryGetApiService(out var service) || service is null)
@@ -324,8 +346,9 @@ public static class AiIslandBridge
         }
 
         var method = apiType.GetMethods().FirstOrDefault(m =>
-            m.Name == "ChatStreamAsync" &&
-            m.GetParameters().Length == 5 &&
+            m.Name == (image is null ? "ChatStreamAsync" : "ChatWithImageStreamAsync") &&
+            m.GetParameters().Length == (image is null ? 5 : 7) &&
+            (image is null || m.GetParameters()[3].ParameterType == typeof(byte[])) &&
             m.GetParameters()[0].ParameterType == typeof(string) &&
             m.GetParameters()[1].ParameterType == typeof(string));
 
@@ -349,8 +372,9 @@ public static class AiIslandBridge
         object? taskObject;
         try
         {
-            taskObject = method.Invoke(service,
-                new object?[] { systemPrompt, userMessage, callback, null, cancellationToken });
+            taskObject = method.Invoke(service, image is null
+                ? new object?[] { systemPrompt, userMessage, callback, ChatOptions(apiType, search, effort), cancellationToken }
+                : new object?[] { systemPrompt, userMessage, callback, image, mime, ChatOptions(apiType, search, effort), cancellationToken });
         }
         catch (TargetInvocationException ex)
         {
@@ -397,7 +421,7 @@ public static class AiIslandBridge
         string userMessage,
         byte[] imageData,
         string? imageMimeType,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, bool? search = null, string? effort = null)
     {
         var apiType = FindApiType();
         if (apiType is null || !TryGetApiService(out var service) || service is null)
@@ -427,14 +451,10 @@ public static class AiIslandBridge
             args[3] = imageMimeType;
         }
 
-        if (parameters.Length > 4)
+        for (int i = 3; i < parameters.Length; i++)
         {
-            args[4] = null; // options
-        }
-
-        if (parameters.Length > 5)
-        {
-            args[5] = cancellationToken;
+            if (parameters[i].ParameterType == typeof(CancellationToken)) args[i] = cancellationToken;
+            else if (parameters[i].ParameterType.FullName == ChatOptionsTypeName) args[i] = ChatOptions(apiType, search, effort);
         }
 
         object? taskObject;
@@ -627,7 +647,7 @@ public static class AiIslandBridge
         IReadOnlyList<string>? filePaths = null,
         byte[]? pngScreenshot = null,
         Action<AiAgentUpdate>? onUpdate = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? reasoningLevel = null)
     {
         var apiType = FindType(EnhancedApiTypeName)
             ?? throw new InvalidOperationException(
@@ -653,6 +673,8 @@ public static class AiIslandBridge
         var requestType = method.GetParameters()[0].ParameterType;
         var request = Activator.CreateInstance(requestType, prompt)
             ?? throw new InvalidOperationException("无法创建 AIIsland Agent 请求对象。");
+
+        SetReasoningLevel(request, reasoningLevel);
 
         if (filePaths is { Count: > 0 })
         {
@@ -715,7 +737,7 @@ public static class AiIslandBridge
             reasoning,
             toolLog,
             savedFiles,
-            error ?? "");
+            string.IsNullOrWhiteSpace(error) ? resultType.GetProperty("IncompleteReason")?.GetValue(result)?.ToString() ?? "" : error);
     }
 
     /// <summary>
@@ -767,6 +789,9 @@ public static class AiIslandBridge
         var toolCallIdProperty = type.GetProperty("ToolCallId");
         var toolTargetProperty = type.GetProperty("ToolTarget");
         var toolOutcomeProperty = type.GetProperty("ToolOutcome");
+        var question = type.GetProperty("Question");
+        var compaction = type.GetProperty("CompactionStatus");
+        var count = type.GetProperty("ContextCompactions");
 
         return update => handler(new AiAgentUpdate(
             kindProperty?.GetValue(update)?.ToString() ?? "",
@@ -775,7 +800,44 @@ public static class AiIslandBridge
             toolCallIdProperty?.GetValue(update)?.ToString(),
             toolTargetProperty?.GetValue(update) as string,
             toolOutcomeProperty?.GetValue(update)?.ToString(),
-            approvalSourceProperty?.GetValue(update)?.ToString()));
+            approvalSourceProperty?.GetValue(update)?.ToString(),
+            ReadQuestion(question?.GetValue(update)),
+            compaction?.GetValue(update)?.ToString(),
+            count?.GetValue(update) as int? ?? 0));
+    }
+
+    private static void SetReasoningLevel(object request, string? level)
+    {
+        if (level is not ("Off" or "Auto" or "Low" or "Medium" or "High")) return;
+        var property = request.GetType().GetProperty("ReasoningLevel");
+        if (property?.CanWrite != true) return;
+        var type = Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType;
+        if (type.IsEnum && Enum.TryParse(type, level, out var parsed)) property.SetValue(request, parsed);
+    }
+
+    private static AiAgentQuestion? ReadQuestion(object? value)
+    {
+        if (value == null) return null;
+        var type = value.GetType();
+        if (type.GetProperty("QuestionId")?.GetValue(value) is not Guid id || id == Guid.Empty ||
+            type.GetProperty("Question")?.GetValue(value) is not string text) return null;
+        var options = type.GetProperty("Options")?.GetValue(value) as IEnumerable<string>;
+        return new(id, text, type.GetProperty("NextStep")?.GetValue(value) as string ?? "",
+            options?.Take(4).ToArray() ?? Array.Empty<string>());
+    }
+
+    // 仅答复当前调用的 ask_user。审批事件始终交给宿主处理。
+    public static bool TryAnswerAgentQuestion(Guid id, string answer)
+    {
+        if (id == Guid.Empty || string.IsNullOrWhiteSpace(answer) || answer.Length > 4000) return false;
+        try
+        {
+            var type = FindType(EnhancedApiTypeName);
+            return type != null && TryGetService(type, out var service) &&
+                type.GetMethod("TryAnswerAgentQuestion", new[] { typeof(Guid), typeof(string) })
+                    ?.Invoke(service, new object[] { id, answer }) is true;
+        }
+        catch (TargetInvocationException) { return false; }
     }
 
     /// <summary>
@@ -845,10 +907,20 @@ public static class AiIslandBridge
         var reasoningProperty = type.GetProperty("ReasoningDelta");
         var statusProperty = type.GetProperty("Status");
 
-        return update => sink(
-            contentProperty?.GetValue(update) as string ?? "",
-            reasoningProperty?.GetValue(update) as string ?? "",
-            statusProperty?.GetValue(update) as string ?? "");
+        var content = type.GetProperty("Content");
+        var reasoning = type.GetProperty("Reasoning");
+        var text = "";
+        var thought = "";
+        return update =>
+        {
+            var status = statusProperty?.GetValue(update) as string ?? "";
+            if (status == "answering") text = thought = "";
+            var snapshot = content?.GetValue(update) as string;
+            var thinking = reasoning?.GetValue(update) as string;
+            text = !string.IsNullOrEmpty(snapshot) ? snapshot : text + (contentProperty?.GetValue(update) as string);
+            thought = !string.IsNullOrEmpty(thinking) ? thinking : thought + (reasoningProperty?.GetValue(update) as string);
+            sink(text, thought, status);
+        };
     }
 
     /// <summary>

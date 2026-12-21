@@ -62,6 +62,7 @@
     </Window.Resources>
 
     <Window.Styles>
+        <StyleInclude Source="avares://ClassSidePocket/Views/MotionStyles.axaml"/>
         <!-- Windows 中文字体经常只有常规和粗体，Medium 仍会匹配到常规字形。 -->
         <Style Selector="TextBlock, Button, TextBox, CheckBox, ComboBox, ComboBoxItem">
             <Setter Property="TextElement.FontWeight" Value="SemiBold" />

@@ -1,0 +1,104 @@
+<Styles xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:motion="using:ClassSidePocket.PresentationModes">
+    <!-- 保留宿主的控件模板与交互色，只过渡填充和内部指示器。 -->
+    <Style Selector="Button /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+                <DoubleTransition Property="Opacity" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="ComboBox /template/ Border#Background, ComboBox /template/ Border#SwitchFace, RadioButton /template/ Border#RootBorder, CheckBox /template/ Border#NormalRectangle">
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="ComboBox /template/ :is(Control)#DropDownGlyph">
+        <Setter Property="RenderTransform" Value="translateY(0px)"/>
+        <Setter Property="Transitions">
+            <Transitions>
+                <TransformOperationsTransition Property="RenderTransform" Duration="{x:Static motion:PocketMotion.FastDuration}"
+                                               Easing="{x:Static motion:PocketMotion.Reposition}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="ComboBox:pointerover:not(:disabled) /template/ :is(Control)#DropDownGlyph">
+        <Setter Property="RenderTransform" Value="translateY(1px)"/>
+    </Style>
+    <Style Selector="ComboBox:pressed /template/ :is(Control)#DropDownGlyph, ComboBox:dropdownopen /template/ :is(Control)#DropDownGlyph">
+        <Setter Property="RenderTransform" Value="translateY(3px)"/>
+    </Style>
+    <Style Selector="ToggleSwitch">
+        <Setter Property="KnobTransitions">
+            <Transitions>
+                <DoubleTransition Property="Canvas.Left" Duration="{x:Static motion:PocketMotion.FastDuration}"
+                                  Easing="{x:Static motion:PocketMotion.Reposition}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <!-- 隐藏页里首次套模板的开关会漏掉上面的 KnobTransitions，模板内部再补一层。 -->
+    <Style Selector="ToggleSwitch /template/ Grid#PART_MovingKnobs">
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Canvas.Left" Duration="{x:Static motion:PocketMotion.FastDuration}"
+                                  Easing="{x:Static motion:PocketMotion.Reposition}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <!-- 勾选符号：勾选时从左向右「扫开」，按下时轻微缩回。与 AIIsland 测试页的 CheckGlyphMotion 对齐。 -->
+    <Style Selector="CheckBox /template/ :is(Control)#CheckGlyph">
+        <Setter Property="motion:CheckGlyphMotion.Reveal" Value="0" />
+        <Setter Property="RenderTransform" Value="scale(1)" />
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="motion:CheckGlyphMotion.Reveal" Duration="{x:Static motion:PocketMotion.FastDuration}"
+                                 Easing="{x:Static motion:PocketMotion.Reposition}" />
+                <TransformOperationsTransition Property="RenderTransform" Duration="{x:Static motion:PocketMotion.FadeDuration}"
+                                               Easing="{x:Static motion:PocketMotion.Entrance}" />
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="CheckBox:checked /template/ :is(Control)#CheckGlyph, CheckBox:indeterminate /template/ :is(Control)#CheckGlyph">
+        <Setter Property="motion:CheckGlyphMotion.Reveal" Value="1" />
+    </Style>
+    <Style Selector="CheckBox:pressed /template/ :is(Control)#CheckGlyph">
+        <Setter Property="RenderTransform" Value="scale(0.8)" />
+    </Style>
+    <!-- 输入框聚焦边框、列表项悬停底色：与 AIIsland 的 83ms 填充过渡一致。 -->
+    <Style Selector="TextBox /template/ Border#PART_BorderElement">
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+                <BrushTransition Property="BorderBrush" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="ComboBoxItem /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="FlyoutPresenter, MenuFlyoutPresenter">
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="motion:FlyoutMotion.FadeIn" Value="True"/>
+        <Setter Property="Transitions">
+            <Transitions>
+                <DoubleTransition Property="Opacity" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+    <Style Selector="Border.notice, Border.composer">
+        <Setter Property="Transitions">
+            <Transitions>
+                <BrushTransition Property="Background" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+                <BrushTransition Property="BorderBrush" Duration="{x:Static motion:PocketMotion.FadeDuration}"/>
+            </Transitions>
+        </Setter>
+    </Style>
+</Styles>

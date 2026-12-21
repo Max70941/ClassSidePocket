@@ -14,14 +14,14 @@ namespace ClassSidePocket.Views;
 /// </summary>
 /// <remarks>
 /// 状态机（借 ATI 贴边状态机骨架简化）：
-/// Normal →(上课, 150ms 缓动)→ Docked →(指针进入把手)→ Peek（拉回原位，仍算上课中）
+/// Normal →(上课, 167ms Reposition 缓动)→ Docked →(指针进入把手)→ Peek（拉回原位，仍算上课中）
 ///   →(指针离开 ≥ 800ms)→ Docking；拖动开始即取消收边（本节课不再自动收）。
 /// 红线（0.10.8 的教训）：收边位置是临时态，<see cref="PositionStore.Save"/> 全路径短路，
 /// 绝不进档——否则重启后窗口停在把手位 = 存档污染重演。
 /// </remarks>
 public partial class PocketWindow
 {
-    private static readonly TimeSpan DockAnimDuration = TimeSpan.FromMilliseconds(150);
+    // 与 AIIsland 的重新定位档对齐：167ms + Reposition 曲线。
     private const int DockReturnDelayMs = 800;
 
     private bool _dockToEdgeDirection; // true = 正在收边，false = 正在展开
@@ -41,6 +41,8 @@ public partial class PocketWindow
     /// <summary>上课收边入口（DisplayPolicyService 经 IDockController 调用）。</summary>
     public void DockToEdge()
     {
+        if (Sidebar) return;
+        foreach (var child in _companions.Values) child.DockToEdge();
         if (_position.IsDocked && !DockAnimActive)
         {
             RefreshDockedPosition();
@@ -59,6 +61,7 @@ public partial class PocketWindow
     /// <summary>解除收边（下课 / 放学 / 悬停拉回 / 托盘隐藏）。</summary>
     public void Undock(bool instant = false)
     {
+        foreach (var child in _companions.Values) child.Undock(instant);
         if (!_position.IsDocked && !DockAnimActive)
         {
             return;
@@ -143,8 +146,10 @@ public partial class PocketWindow
 
     private void OnDockAnimTick(object? sender, EventArgs e)
     {
-        var progress = SwipeMotion.Ease(
-            Math.Min(1, (DateTime.Now - _dockAnimStart).TotalMilliseconds / DockAnimDuration.TotalMilliseconds));
+        var elapsed = (DateTime.Now - _dockAnimStart).TotalMilliseconds;
+        var progress = !PocketMotion.Enabled
+            ? 1
+            : PocketMotion.Reposition.Ease(PocketMotion.Progress(elapsed, PocketMotion.FastMs));
         var x = _dockFrom.X + (int)((_dockTarget.X - _dockFrom.X) * progress);
         var y = _dockFrom.Y + (int)((_dockTarget.Y - _dockFrom.Y) * progress);
         _position.SetPosition(new PixelPoint(x, y));
@@ -185,18 +190,20 @@ public partial class PocketWindow
 
     private void Root_OnPointerEntered(object? sender, Avalonia.Input.PointerEventArgs e)
     {
+        if (Sidebar) { SlideSidebar(true); return; }
         if (!_position.IsDocked || DockAnimActive)
         {
             return;
         }
 
-        _peeked = true;
         _dockReturnTimer?.Stop();
-        Undock(); // 拉回原位（带动画），仍处于上课中
+        Undock();
+        _peeked = true; // 拉回原位（带动画），仍处于上课中
     }
 
     private void Root_OnPointerExited(object? sender, Avalonia.Input.PointerEventArgs e)
     {
+        if (Sidebar) { _sidebarDelay.Start(); return; }
         if (!_peeked)
         {
             return;

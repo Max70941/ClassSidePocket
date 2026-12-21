@@ -236,12 +236,18 @@ public sealed class PositionStore(
         StopStartupCorrection();
 
         var s = S;
-        if (s is null || s.Left < 0 || s.Top < 0)
+        var win = Win;
+        if (s is null || win is null || _docked || _dockAnimating) return;
+        if (s.PositionMode == 1)
         {
+            ApplyPositionMode();
             return;
         }
 
-        SetPosition(PocketGeometry.ClampToScreen(new PixelPoint(s.Left, s.Top), Win?.Width ?? 320, Win?.Height ?? 240, Scaling, WorkingArea()));
+        var area = WorkingArea();
+        var auto = PocketGeometry.DefaultPosition(win.Width, win.Height, Scaling, area);
+        var target = new PixelPoint(s.Left < 0 ? auto.X : s.Left, s.Top < 0 ? auto.Y : s.Top);
+        SetPosition(PocketGeometry.ClampToScreen(target, win.Width, win.Height, Scaling, area));
     }
 
     /// <summary>

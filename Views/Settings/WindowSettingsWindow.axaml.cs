@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.Interactivity;
 using ClassSidePocket.Models;
+using ClassSidePocket.PresentationModes;
 using ClassSidePocket.Services.Settings;
 
 namespace ClassSidePocket.Views.Settings;
@@ -31,7 +32,7 @@ public partial class WindowSettingsWindow : Window
     // 0.10.3-dev 桌面装饰：底部任务栏 + 左侧一列桌面图标（随屏幕矩形等比摆放）
     private readonly Rectangle _taskbarRect = new();
     private readonly List<Rectangle> _desktopIcons = new();
-    private readonly DispatcherTimer _curtainTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private readonly DispatcherTimer _curtainTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
     // 幕布坐标系（DIP，随窗口缩放）；_panelCurrent / _collapsedCurrent 是面板 / 收起图标的当前插值位置
     // 0.10.3-dev 修复：收起图标改用自维护字段——Canvas 子元素的 Bounds.X/Y 恒为 (0,0)，
     // SetLeft/SetTop 不改变 Bounds，拿 Bounds 做插值基准会永远从屏幕左上角出发，
@@ -39,8 +40,12 @@ public partial class WindowSettingsWindow : Window
     private Rect _screenBounds;
     private Rect _panelTarget;
     private Rect _panelCurrent;
+    private Rect _panelFrom;
     private Rect _collapsedTarget;
     private Rect _collapsedCurrent;
+    private Rect _collapsedFrom;
+    private long _curtainStart;
+    private bool _curtainAnimating;
     // 工作区 → 幕布缩放；几何是否已初始化
     private double _curtainScale;
     private bool _hasGeometry;
@@ -57,6 +62,7 @@ public partial class WindowSettingsWindow : Window
     {
         Instance = this;
         InitializeComponent();
+        SettingsLayout.Connect(this, LayoutToggle);
 
         // 0.10.9.1：豁免 ClassIsland 全局 OSK 避让（触摸键盘平移残留），同 PocketWindow
         Shell.Layer.OskShiftGuard.Attach(this);
@@ -65,16 +71,18 @@ public partial class WindowSettingsWindow : Window
         LoadValues();
         _loading = false;
 
-        LiveApply.Hook(this, () => _loading, ApplyLive);
+        LiveApply.Hook(this, () => _loading || _syncingText, ApplyLive);
+        PositionModeCombo.SelectionChanged += (_, _) => UpdatePositionFields();
+        UpdatePositionFields();
 
-        LeftBox.TextChanged += (_, _) =>
+        LeftBox.TextChanging += (_, _) =>
         {
             if (!_loading && !_syncingText)
             {
                 _positionDirty = true;
             }
         };
-        TopBox.TextChanged += (_, _) =>
+        TopBox.TextChanging += (_, _) =>
         {
             if (!_loading && !_syncingText)
             {
@@ -105,9 +113,21 @@ public partial class WindowSettingsWindow : Window
         // 弹窗本身缩放 / 改变尺寸时幕布重排（0.10.3-dev：此前只在载入和应用设置时算几何，
         // resize 后画布变了但幕布还是旧比例，装饰与面板会错位）
         CurtainCanvas.SizeChanged += (_, _) => UpdateCurtainTargets();
+        SizeChanged += (_, e) =>
+        {
+            CurtainFrame.Height = Math.Clamp(e.NewSize.Height - 425, 60, 120);
+        };
     }
 
     private static PocketSettings? Settings => PocketPlugin.Current?.Settings;
+    private double PanelScale => PocketPlugin.Current?.MainWindow?.RenderScaling ?? LiveApply.UiScale(this);
+
+    private void UpdatePositionFields()
+    {
+        var snap = PositionModeCombo.SelectedIndex == 1;
+        LeftBox.IsEnabled = TopBox.IsEnabled = !snap;
+        SnapOffsetXBox.IsEnabled = SnapTopBox.IsEnabled = snap;
+    }
 
     private void OnWindowBoundsChanged(object? sender, EventArgs e)
     {
@@ -119,30 +139,32 @@ public partial class WindowSettingsWindow : Window
 
         UpdateCurtainTargets(); // 真实窗口被拖动 / 开合收起时幕布实时跟随，别等下次改设置才跳过去
 
-        var scale = LiveApply.UiScale(this);
+        var scale = PanelScale;
         var focused = FocusManager?.GetFocusedElement();
-
-        if (!ReferenceEquals(focused, WindowWidthBox))
-        {
-            WindowWidthBox.Text = Math.Round(settings.Width * scale).ToString("0");
-        }
-
-        if (!ReferenceEquals(focused, WindowHeightBox))
-        {
-            WindowHeightBox.Text = Math.Round(settings.Height * scale).ToString("0");
-        }
 
         _syncingText = true;
         try
         {
+            if (!ReferenceEquals(focused, WindowWidthBox))
+                WindowWidthBox.Text = Math.Round(settings.Width * scale).ToString("0");
+            if (!ReferenceEquals(focused, WindowHeightBox))
+                WindowHeightBox.Text = Math.Round(settings.Height * scale).ToString("0");
+            if (!ReferenceEquals(focused, CompactWidthBox))
+                CompactWidthBox.Text = Math.Round(settings.CompactWidth * scale).ToString("0");
+            if (!ReferenceEquals(focused, CompactHeightBox))
+                CompactHeightBox.Text = Math.Round(settings.CompactHeight * scale).ToString("0");
+            if (!ReferenceEquals(focused, CollapsedSizeBox))
+                CollapsedSizeBox.Text = Math.Round(settings.CollapsedSize * scale).ToString("0");
+            if (!ReferenceEquals(focused, SnapTopBox))
+                SnapTopBox.Text = settings.SnapTop >= 0 ? settings.SnapTop.ToString() : "";
             if (!ReferenceEquals(focused, LeftBox))
             {
-                LeftBox.Text = settings.Left.ToString();
+                LeftBox.Text = settings.Left >= 0 ? settings.Left.ToString() : "";
             }
 
             if (!ReferenceEquals(focused, TopBox))
             {
-                TopBox.Text = settings.Top.ToString();
+                TopBox.Text = settings.Top >= 0 ? settings.Top.ToString() : "";
             }
         }
         finally
@@ -161,7 +183,7 @@ public partial class WindowSettingsWindow : Window
             return;
         }
 
-        var scale = LiveApply.UiScale(this);
+        var scale = PanelScale;
         WindowWidthBox.Text = Math.Round(settings.Width * scale).ToString("0");
         WindowHeightBox.Text = Math.Round(settings.Height * scale).ToString("0");
         CompactModeCheck.IsChecked = settings.CompactMode;
@@ -188,22 +210,8 @@ public partial class WindowSettingsWindow : Window
     private void UpdateClassBehaviorEnabled()
         => ClassBehaviorHost.IsEnabled = DisplayModeCombo.SelectedIndex == 2;
 
-    private void LayerCombo_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        if (!_loading)
-        {
-            ApplyLive();
-        }
-    }
-
     private void DisplayModeCombo_OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
-    {
-        UpdateClassBehaviorEnabled();
-        if (!_loading)
-        {
-            ApplyLive();
-        }
-    }
+        => UpdateClassBehaviorEnabled();
 
     private void ApplyLive()
     {
@@ -214,7 +222,7 @@ public partial class WindowSettingsWindow : Window
             return;
         }
 
-        var scale = LiveApply.UiScale(this);
+        var scale = PanelScale;
 
         var normalWidth = LiveApply.ParseInt(WindowWidthBox.Text, (int)Math.Round(settings.Width * scale));
         var normalHeight = LiveApply.ParseInt(WindowHeightBox.Text, (int)Math.Round(settings.Height * scale));
@@ -263,15 +271,18 @@ public partial class WindowSettingsWindow : Window
             : Math.Max(0, snapTop);
 
         plugin.SaveSettings();
+        plugin.NotifyBoundsChanged();
         plugin.ApplyWindowMetrics(true);
         plugin.ApplyWindowLayer();
         plugin.ApplyCollapsedSize();
-        plugin.ApplyWindowPositionMode();
-
         if (_positionDirty)
         {
             _positionDirty = false;
             plugin.ApplyWindowPosition();
+        }
+        else
+        {
+            plugin.ApplyWindowPositionMode();
         }
 
         plugin.ApplyDisplayPolicy();
@@ -352,16 +363,38 @@ public partial class WindowSettingsWindow : Window
 
         var x = _screenBounds.X + (panelPos.X - area.X) * fit;
         var y = _screenBounds.Y + (panelPos.Y - area.Y) * fit;
-        _panelTarget = new Rect(x, y, Math.Max(6, panelW * fit), Math.Max(6, panelH * fit));
+        var nextPanel = new Rect(x, y, Math.Max(6, panelW * fit), Math.Max(6, panelH * fit));
 
         var iconSize = Math.Clamp(settings.CollapsedSize * 1.25, 36, 160) * fit;
-        _collapsedTarget = new Rect(x, y, iconSize, iconSize);
+        var nextCollapsed = new Rect(x, y, iconSize, iconSize);
+
+        if (!_hasGeometry)
+        {
+            _panelCurrent = _panelFrom = _panelTarget = nextPanel;
+            _collapsedCurrent = _collapsedFrom = _collapsedTarget = nextCollapsed;
+            _curtainAnimating = false;
+        }
+        else if (nextPanel != _panelTarget || nextCollapsed != _collapsedTarget)
+        {
+            // 与 AIIsland 的重新定位档对齐：167ms + Reposition 曲线；关闭动画时直接到位。
+            _panelFrom = _panelCurrent;
+            _collapsedFrom = _collapsedCurrent;
+            _panelTarget = nextPanel;
+            _collapsedTarget = nextCollapsed;
+            _curtainStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            _curtainAnimating = PocketMotion.Enabled;
+            if (!_curtainAnimating)
+            {
+                _panelCurrent = _panelTarget;
+                _collapsedCurrent = _collapsedTarget;
+            }
+        }
 
         _hasGeometry = true;
         EnsureCurtainShapes();
     }
 
-    /// <summary>每 33ms 把当前矩形向目标插值（缓动 0.35），形成平滑跟随动画。</summary>
+    /// <summary>每 16ms 按 AIIsland 的 167ms Reposition 曲线把当前矩形过渡到目标。</summary>
     private void UpdateCurtain()
     {
         if (!_hasGeometry)
@@ -373,7 +406,26 @@ public partial class WindowSettingsWindow : Window
             }
         }
 
-        _panelCurrent = Interpolate(_panelCurrent, _panelTarget);
+        if (_curtainAnimating)
+        {
+            var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_curtainStart).TotalMilliseconds;
+            var t = PocketMotion.Progress(elapsed, PocketMotion.FastMs);
+            var eased = PocketMotion.Reposition.Ease(t);
+            _panelCurrent = LerpRect(_panelFrom, _panelTarget, eased);
+            _collapsedCurrent = LerpRect(_collapsedFrom, _collapsedTarget, eased);
+            if (t >= 1)
+            {
+                _panelCurrent = _panelTarget;
+                _collapsedCurrent = _collapsedTarget;
+                _curtainAnimating = false;
+            }
+        }
+        else
+        {
+            _panelCurrent = _panelTarget;
+            _collapsedCurrent = _collapsedTarget;
+        }
+
         Canvas.SetLeft(_screenRect, _screenBounds.X);
         Canvas.SetTop(_screenRect, _screenBounds.Y);
         _screenRect.Width = _screenBounds.Width;
@@ -389,7 +441,6 @@ public partial class WindowSettingsWindow : Window
         _panelRect.Width = _panelCurrent.Width;
         _panelRect.Height = _panelCurrent.Height;
 
-        _collapsedCurrent = Interpolate(_collapsedCurrent, _collapsedTarget);
         Canvas.SetLeft(_collapsedRect, _collapsedCurrent.X);
         Canvas.SetTop(_collapsedRect, _collapsedCurrent.Y);
         _collapsedRect.Width = _collapsedCurrent.Width;
@@ -403,12 +454,12 @@ public partial class WindowSettingsWindow : Window
         }
     }
 
-    private static Rect Interpolate(Rect current, Rect target)
+    private static Rect LerpRect(Rect a, Rect b, double t)
         => new(
-            current.Width <= 0 ? target.X : current.X + (target.X - current.X) * 0.35,
-            current.Height <= 0 ? target.Y : current.Y + (target.Y - current.Y) * 0.35,
-            current.Width <= 0 ? target.Width : current.Width + (target.Width - current.Width) * 0.35,
-            current.Height <= 0 ? target.Height : current.Height + (target.Height - current.Height) * 0.35);
+            a.X + (b.X - a.X) * t,
+            a.Y + (b.Y - a.Y) * t,
+            a.Width + (b.Width - a.Width) * t,
+            a.Height + (b.Height - a.Height) * t);
 
     private void EnsureCurtainShapes()
     {

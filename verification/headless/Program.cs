@@ -21,8 +21,15 @@ using ClassSidePocket.Models;
 using ClassSidePocket.Services.Ai;
 using ClassSidePocket.Shell.DisplayPolicy;
 
+if (args is ["--island", var dll])
+{
+    IslandContract.Check(dll);
+    return 0;
+}
+
 if (args.Contains("--cards"))
 {
+    if (Array.IndexOf(args, "--api-types") is var i && i >= 0) Assembly.LoadFrom(args[i + 1]);
     DesktopCards.Run(args.Contains("--native"));
     return 0;
 }
@@ -108,7 +115,7 @@ G("ICard 元数据与门槛矩阵");
 var icard = (ICard)card;
 T("Id = pockai", icard.Id == "pockai", icard.Id);
 T("Title = PockAi 问答", icard.Title == "PockAi 问答", icard.Title);
-T("Subtitle = 尝鲜 Demo", card.Subtitle == "尝鲜 Demo", card.Subtitle);
+T("副标题描述问答与任务", card.Subtitle == "AIIsland · 问答与任务", card.Subtitle);
 T("LegacyIndex = -1（无旧编号）", icard.LegacyIndex == -1);
 
 // 默认：AI 功能总开关关 → 隐藏
@@ -319,6 +326,7 @@ Snap("04-思考气泡展开态.png");
 InvokeMethod(bubble, "SetContent", "**加粗** 与 `行内代码` 与普通文本", true);
 T("Markdown 渲染产出多段 inline", contentBlock.Inlines is { Count: > 1 },
   contentBlock.Inlines?.Count.ToString() ?? "null");
+T("Markdown 不重复原文", !contentBlock.Inlines!.OfType<Avalonia.Controls.Documents.Run>().Any(r => r.Text?.Contains("**加粗**") == true));
 T("Markdown 后正文写入", bubbleType.GetField("Content")!.GetValue(bubble)!.ToString()!.Contains("加粗"));
 
 // Complete：非流式结果收尾（流式期间已有推理 → 最终推理不覆盖，行为一致）
@@ -402,6 +410,7 @@ T("语音按钮 → 缺增强接口时明确提示", statusLog[^1].Contains("2.1
 // ============ 10.5) Agent 模式（0.11.0.2-dev1）============
 G("Agent 模式");
 
+card.OnActivated();
 var agentBtn = card.FindControl<Button>("AgentButton")!;
 T("Agent 按钮默认可见", agentBtn.IsVisible);
 T("Agent 按钮是机器人 PathIcon", agentBtn.Content is PathIcon);
@@ -435,6 +444,14 @@ InvokePrivate(card, "ApplyAgentUpdate", bubble5, new AiAgentUpdate("ToolStarted"
 InvokePrivate(card, "ApplyAgentUpdate", bubble5, new AiAgentUpdate("ToolFinished", "", "文件搜索", "t1", null, "Completed", null), agentSw);
 InvokePrivate(card, "ApplyAgentUpdate", bubble5, new AiAgentUpdate("AnswerSnapshot", "整理完成，共 12 个文件。"), agentSw);
 
+var qid = Guid.NewGuid();
+var question = new AiAgentQuestion(qid, "科目", "复习", new[] { "语文", "数学" });
+InvokePrivate(card, "ApplyAgentUpdate", bubble5, new AiAgentUpdate("QuestionAsked", Question: question), agentSw);
+T("Agent 原任务追问支持自由输入", askOverlay.IsVisible && askBody.Children.OfType<TextBox>().Single().MaxLength == 4000);
+InvokePrivate(card, "ApplyAgentUpdate", bubble5, new AiAgentUpdate("QuestionResolved", Question: question with { Id = Guid.NewGuid() }), agentSw);
+T("旧问题结束不关闭当前追问", askOverlay.IsVisible);
+InvokePrivate(card, "ApplyAgentUpdate", bubble5, new AiAgentUpdate("QuestionResolved", Question: question), agentSw);
+T("当前问题关闭", !askOverlay.IsVisible);
 var thinkBody5 = (TextBlock)bubbleType.GetField("ThinkBody")!.GetValue(bubble5)!;
 var content5 = (TextBlock)bubbleType.GetField("ContentBlock")!.GetValue(bubble5)!;
 var toolPanel5 = (StackPanel)bubbleType.GetField("ToolPanel")!.GetValue(bubble5)!;

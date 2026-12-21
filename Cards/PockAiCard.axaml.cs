@@ -102,6 +102,7 @@ public partial class PockAiCard : UserControl, ICard
     {
         _ctx = ctx;
         InitializeComponent();
+        SizeChanged += (_, _) => UpdateRuntime();
 
         // 拖文件上传（0.11.0.0-dev.1）：对话区整体接收，进入时盖磨砂层
         DragDrop.SetAllowDrop(this, true);
@@ -121,7 +122,7 @@ public partial class PockAiCard : UserControl, ICard
 
     public string Title => "PockAi 问答";
 
-    public string Subtitle => "尝鲜 Demo";
+    public string Subtitle => "AIIsland · 问答与任务";
 
     /// <summary>隐藏条件：版本不够或设置开关没开时彻底隐身。</summary>
     bool ICard.IsHidden => !PockAiGate.VisibleInMenu(_ctx.Plugin.Settings);
@@ -146,6 +147,8 @@ public partial class PockAiCard : UserControl, ICard
 
     public void OnActivated()
     {
+        _active = true;
+        ReadModel();
         // 打开时补一次只读探测：用户可能刚装 / 刚升级 AIIsland
         if (AiIslandBridge.Current.Level == AiIslandLevel.Unknown)
         {
@@ -162,12 +165,13 @@ public partial class PockAiCard : UserControl, ICard
         UpdateAiStatus();
         UpdateAiLockState();
         UpdateToolVisibility();
-        ChatStart.Show(AiChatPanel, AiInputBox, AiChatScroll, _ctx.Plugin.Settings.Ai.PockAi.EnableDropFiles
-            ? "输入问题，也可以拖入文件" : "选择一个开头，或直接提问");
+        ShowStart();
     }
 
     public void OnDeactivated()
     {
+        _active = false;
+        StopSync();
         // 切卡自动回原尺寸：窗口会负责还原，这里只同步按钮状态
         if (_scaled)
         {
@@ -179,7 +183,11 @@ public partial class PockAiCard : UserControl, ICard
         CancelRecording();
     }
 
-    public void OnTick() => UpdateAiLockState();
+    public void OnTick()
+    {
+        UpdateAiLockState();
+        if (_active && !_restricted && !_busy) ReadModel();
+    }
 
     public void OnAnimationTick(double speed)
     {
@@ -194,6 +202,8 @@ public partial class PockAiCard : UserControl, ICard
 
     public void OnShutdown()
     {
+        _active = false;
+        StopSync();
         CancelRecording();
         _aiCts?.Cancel();
         _aiCts?.Dispose();
@@ -209,9 +219,7 @@ public partial class PockAiCard : UserControl, ICard
         var island = AiIslandBridge.Current;
         ConnectionDetails.Text = $"AIIsland · {island.Summary}";
         UsageDetails.Text = AiGuard.DescribeUsage(_ctx.Plugin.Settings);
-        if (!_busy && !_recording && !_transcribing)
-            PockAiStatusText.Text = island.Usable && island.Enabled && island.ServiceAvailable
-                ? "AIIsland" : "AIIsland 未连接";
+        UpdateRuntime();
     }
 
     /// <summary>按设置显示 / 隐藏输入框左侧的截屏、Agent、语音按钮。</summary>
@@ -221,31 +229,35 @@ public partial class PockAiCard : UserControl, ICard
         ScreenshotButton.IsVisible = pock.ShowScreenshotButton;
         VoiceButton.IsVisible = pock.ShowVoiceButton;
         AgentButton.IsVisible = pock.ShowAgentButton;
-        InputTools.IsVisible = ScreenshotButton.IsVisible || VoiceButton.IsVisible || AgentButton.IsVisible;
+        SessionsButton.IsVisible = pock.ShowAgentButton;
+        InputTools.IsVisible = true;
 
         // 设置里关掉 Agent 按钮时自动退出 Agent 模式，避免「看不见却还在用」
-        if (!pock.ShowAgentButton && _agentMode)
-        {
-            _agentMode = false;
-            UpdateAgentButtonState();
-        }
+        if (!pock.ShowAgentButton && _agentMode && !_busy) ChangeAgentMode(false);
     }
 
     // ============ Agent 模式（0.11.0.2-dev1）============
 
     private void Agent_OnClick(object? sender, RoutedEventArgs e)
     {
-        _agentMode = !_agentMode;
-        UpdateAgentButtonState();
+        if (!CanManage) return;
+        if (_attachedFiles.Count > 0 || _attachedImage != null)
+        {
+            _ctx.SetStatus("请先发送或移除附件");
+            return;
+        }
+        ChangeAgentMode(!_agentMode);
         _ctx.SetStatus(_agentMode
             ? (AiIslandBridge.EnhancedApiAvailable
-                ? "Agent 模式：任务交给岛上助手执行，再点一次取消"
+                ? ""
                 : "Agent 模式需要 AIIsland 2.1.0-alpha.10+（增强接口暂不可用）")
             : "已回到普通问答");
     }
 
     private void UpdateAgentButtonState()
     {
+        DropHintText.Text = _agentMode ? "最多添加 5 个文件，随下一条任务发送" : "文本文件会读入输入框，图片随下一条消息发送";
+        ToolTip.SetTip(UploadButton, _agentMode ? "添加文件 · 支持多选" : "添加图片或文本，PDF 和 Office 文档请用 Agent");
         if (_agentMode)
         {
             AgentButton.Background = _ctx.GetBrush("AccentBrush");
@@ -320,9 +332,18 @@ public partial class PockAiCard : UserControl, ICard
         AiChatScroll.IsVisible = !locked;
 
         InputSection.IsVisible = !locked || _busy;
-        AiInputBox.IsEnabled = !locked;
+        AiInputBox.IsEnabled = !locked && !Managing;
+        ConnectionButton.IsEnabled = !locked;
+        AiSendButton.IsEnabled = !Managing;
         AiSendButton.IsVisible = !locked && !_busy;
         AiStopButton.IsVisible = _busy;
+        if (locked && !_restricted) { StopSync(); ConnectionButton.Flyout?.Hide(); }
+        _restricted = locked;
+        RuntimeBar.IsVisible = !locked;
+        SessionText.IsVisible = _agentMode && !locked && Bounds.Height >= 295;
+        SessionsButton.IsEnabled = WorkspaceButton.IsEnabled = EffortButton.IsEnabled =
+            AgentButton.IsEnabled = UploadButton.IsEnabled = CanManage;
+        if (_active && _agentMode && !locked && !_syncAttempted && !_busy && _ctx.Sheets?.IsOpen != true) _ = ListenAsync();
 
         if (locked)
         {
@@ -401,7 +422,7 @@ public partial class PockAiCard : UserControl, ICard
     /// <param name="bubbleText">用户气泡显示的文字；为空时按常规拼接。</param>
     private async Task SendAsync(string? overrideText = null, string? bubbleText = null)
     {
-        if (_busy)
+        if (_busy || Managing)
         {
             return;
         }
@@ -463,7 +484,7 @@ public partial class PockAiCard : UserControl, ICard
 
         // 超额度就不发出去
         var estimated = AiService.EstimateTokens(text)
-                        + _chatHistory.TakeLast(12).Sum(m => AiService.EstimateTokens(m.Content))
+                        + (_agentMode ? 0 : _chatHistory.TakeLast(12).Sum(m => AiService.EstimateTokens(m.Content)))
                         + 80;
 
         if (!AiGuard.CanSend(_ctx.Plugin.Settings, estimated, out var reason))
@@ -493,7 +514,7 @@ public partial class PockAiCard : UserControl, ICard
         }
 
         AppendUserBubble(bubbleText ?? (userText + attachmentNote));
-        _chatHistory.Add(("user", userText));
+        if (!_agentMode) _chatHistory.Add(("user", userText));
 
         if (overrideText is null)
         {
@@ -505,13 +526,19 @@ public partial class PockAiCard : UserControl, ICard
         var agentFiles = _attachedFiles.ToList();
         ClearAttachment();
 
+        _runningLevel = Level;
         _busy = true;
         _aiCts = new CancellationTokenSource();
         UpdateAiLockState();
-        PockAiStatusText.Text = "正在思考…";
+        PockAiStatusText.Text = _model ?? "正在思考…";
 
         var stopwatch = Stopwatch.StartNew();
         var bubble = AppendAiBubble();
+        var request = _aiCts;
+        void Dispatch(Action render) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_aiCts == request && !request.IsCancellationRequested) render();
+        });
 
         try
         {
@@ -522,8 +549,8 @@ public partial class PockAiCard : UserControl, ICard
                     userText,
                     agentFiles,
                     imageData is { } png && imageMime == "image/png" ? png : null,
-                    update => Dispatcher.UIThread.Post(() => ApplyAgentUpdate(bubble, update, stopwatch)),
-                    _aiCts.Token);
+                    update => Dispatch(() => ApplyAgentUpdate(bubble, update, stopwatch)),
+                    request.Token, config.PockAi.ReasoningLevel);
 
                 if (agentReply.Success)
                 {
@@ -550,9 +577,10 @@ public partial class PockAiCard : UserControl, ICard
             AiReply reply;
             if (imageData is not null)
             {
-                // 图片问答：公开层非流式（2.1 alpha+）；老版本会抛可读错误
+                // 优先图文流式，缺少该方法时回退到单次图片请求。
                 reply = await AiService.ChatWithImageAsync(
-                    config, config.SystemPrompt, userText, imageData, imageMime, _aiCts.Token);
+                    config, config.SystemPrompt, userText, imageData, imageMime, request.Token,
+                    progress => Dispatch(() => bubble.ApplyProgress(progress, stopwatch)));
 
                 bubble.SetThinking(reply.Reasoning, stopwatch.Elapsed.TotalSeconds);
                 bubble.SetContent(reply.Content, _ctx.Plugin.Settings.Ai.RenderMarkdown);
@@ -583,7 +611,7 @@ public partial class PockAiCard : UserControl, ICard
                         }
                     }
 
-                    Dispatcher.UIThread.Post(() => bubble.ApplyProgress(shown, stopwatch));
+                    Dispatch(() => bubble.ApplyProgress(shown, stopwatch));
                 }, _aiCts.Token);
 
                 if (askEnabled)
@@ -618,7 +646,7 @@ public partial class PockAiCard : UserControl, ICard
             _ctx.SetStatus("已停止生成");
 
             // 这一轮没有回答，别把孤立的提问留在上下文里
-            if (_chatHistory.Count > 0 && _chatHistory[^1].Role == "user")
+            if (!_agentMode && _chatHistory.Count > 0 && _chatHistory[^1].Role == "user")
             {
                 _chatHistory.RemoveAt(_chatHistory.Count - 1);
             }
@@ -629,9 +657,12 @@ public partial class PockAiCard : UserControl, ICard
         }
         finally
         {
+            if (_ask is { IsApproval: true } or { QuestionId: not null }) ClearAskPrompt();
             _aiCts?.Dispose();
             _aiCts = null;
             _busy = false;
+            _runningLevel = null;
+            UpdateToolVisibility();
             UpdateAiStatus();
             UpdateAiLockState();
         }
@@ -652,7 +683,7 @@ public partial class PockAiCard : UserControl, ICard
     /// <summary>一轮成功对话后记历史 / 计量 / 落盘（普通问答与 Agent 共用，0.11.0.2-dev1 抽出）。</summary>
     private void RecordAndSave(string assistantContent, int tokens)
     {
-        _chatHistory.Add(("assistant", assistantContent));
+        if (!_agentMode) _chatHistory.Add(("assistant", assistantContent));
         AiGuard.Record(_ctx.Plugin.Settings, tokens);
         _ctx.Plugin.SaveSettings();
     }
@@ -681,21 +712,36 @@ public partial class PockAiCard : UserControl, ICard
                 bubble.ToolFinished(update.ToolCallId, update.ToolName, update.ToolOutcome);
                 break;
 
+            case "QuestionAsked" when update.Question is { } q:
+                ShowAskPrompt(new AskPrompt
+                {
+                    Title = "Agent 追问", QuestionId = q.Id, Question = q.Text,
+                    Action = q.NextStep, Options = q.Options
+                });
+                break;
+            case "QuestionResolved" when update.Question is { } done:
+                if (_ask?.QuestionId == done.Id) ClearAskPrompt();
+                break;
+
             case "WaitingForApproval":
                 ShowAgentApproval(update.ApprovalSource);
                 break;
 
             case "ApprovalResolved":
-                ClearAskPrompt();
+                if (_ask?.IsApproval == true) ClearAskPrompt();
                 _ctx.SetStatus("授权已处理，任务继续");
                 break;
 
             case "RuntimeSetup":
             case "ContextUpdate":
-                if (!string.IsNullOrWhiteSpace(update.Text))
+                var message = update.CompactionStatus switch
                 {
-                    _ctx.SetStatus(update.Text);
-                }
+                    "InProgress" => "正在整理上下文…",
+                    "Completed" => $"上下文整理完成（本轮 {update.ContextCompactions} 次）",
+                    "Failed" => "上下文整理未完成",
+                    _ => update.Text
+                };
+                if (!string.IsNullOrWhiteSpace(message)) _ctx.SetStatus(message);
 
                 break;
         }
@@ -806,6 +852,14 @@ public partial class PockAiCard : UserControl, ICard
         /// <summary>流式增量：思考过程实时更新，首个正文到达时定格「已思考 N 秒」。</summary>
         public void ApplyProgress(AiStreamProgress progress, Stopwatch stopwatch)
         {
+            if (progress.Status == "answering")
+            {
+                ContentBlock.Text = Content = "";
+                ThinkBody.Text = Reasoning = "";
+                ThinkPanel.IsVisible = false;
+                ThinkSeconds = 0;
+            }
+            if (progress.Status == "searching") ContentBlock.Text = "正在联网搜索…";
             if (!string.IsNullOrEmpty(progress.Reasoning))
             {
                 Reasoning = progress.Reasoning;
@@ -1008,11 +1062,11 @@ public partial class PockAiCard : UserControl, ICard
         public void SetContent(string content, bool renderMarkdown)
         {
             Content = content;
-            ContentBlock.Text = content;
-
+            // Avalonia 在第一次添加 Inline 时会把 Text 自动转换成首个 Run。
+            ContentBlock.Inlines?.Clear();
+            ContentBlock.Text = renderMarkdown ? null : content;
             if (renderMarkdown && !string.IsNullOrWhiteSpace(content))
             {
-                ContentBlock.Inlines?.Clear();
                 var foreground = ContentBlock.Foreground ?? Brushes.Black;
                 AiMarkdown.Build(ContentBlock, content, foreground);
             }
@@ -1231,6 +1285,7 @@ public partial class PockAiCard : UserControl, ICard
     {
         public string Title { get; init; } = "Agent 想确认一下";
 
+        public Guid? QuestionId { get; init; }
         public string Question { get; init; } = "";
 
         public IReadOnlyList<string> Options { get; init; } = Array.Empty<string>();
@@ -1319,8 +1374,8 @@ public partial class PockAiCard : UserControl, ICard
         {
             var button = new Button
             {
-                Content = option,
-                FontSize = 11,
+                Content = new TextBlock { Text = option, TextWrapping = TextWrapping.Wrap },
+                FontSize = 12,
                 MinHeight = 30,
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Left,
@@ -1331,8 +1386,22 @@ public partial class PockAiCard : UserControl, ICard
                 Foreground = _ctx.GetBrush("SidebarForegroundBrush")
             };
             var answer = option;
-            button.Click += (_, _) => AnswerAsk(answer);
+            button.Click += (_, _) => { if (ReferenceEquals(_ask, prompt)) AnswerAsk(answer); };
             AskBody.Children.Add(button);
+        }
+
+        if (prompt.QuestionId != null)
+        {
+            var field = new TextBox { MaxLength = 4000, Watermark = "也可以直接输入回答", TextWrapping = TextWrapping.Wrap, MaxHeight = 96 };
+            var submit = new Button { Content = "提交回答", HorizontalAlignment = HorizontalAlignment.Stretch };
+            submit.Classes.Add("pill");
+            submit.Classes.Add("primary");
+            submit.Click += (_, _) =>
+            {
+                if (ReferenceEquals(prompt, _ask) && !string.IsNullOrWhiteSpace(field.Text)) AnswerAsk(field.Text.Trim());
+            };
+            AskBody.Children.Add(field);
+            AskBody.Children.Add(submit);
         }
 
         if (prompt.IsApproval)
@@ -1372,6 +1441,17 @@ public partial class PockAiCard : UserControl, ICard
         var ask = _ask;
         if (ask is null)
         {
+            return;
+        }
+
+        if (ask.QuestionId is Guid id)
+        {
+            if (AiIslandBridge.TryAnswerAgentQuestion(id, option))
+            {
+                ClearAskPrompt();
+                _ctx.SetStatus("已回答，任务继续");
+            }
+            else _ctx.SetStatus("回答未被接受，请检查问题是否仍在等待，或在岛上助手中回答");
             return;
         }
 
@@ -1424,11 +1504,12 @@ public partial class PockAiCard : UserControl, ICard
 
         if (_attachedFiles.Count > 0)
         {
-            parts.Add($"{_attachedFiles.Count} 个文件");
+            parts.Add(string.Join("、", _attachedFiles.Select(Path.GetFileName)));
         }
 
         AttachmentBar.IsVisible = parts.Count > 0;
-        AttachmentText.Text = parts.Count == 0 ? "" : string.Join(" · ", parts) + "（随下一条消息发送）";
+        AttachmentText.Text = string.Join(" · ", parts);
+        ToolTip.SetTip(AttachmentText, AttachmentText.Text);
     }
 
     private void AttachImage(byte[] data, string mime, string label)
@@ -1734,7 +1815,7 @@ public partial class PockAiCard : UserControl, ICard
     private void ShowDropOverlay(DragEventArgs e, bool visible)
     {
         if (!_ctx.Plugin.Settings.Ai.PockAi.EnableDropFiles ||
-            !e.Data.Contains(DataFormats.Files) || _busy)
+            !e.DataTransfer.Contains(DataFormat.File) || !CanManage)
         {
             e.DragEffects = DragDropEffects.None;
             DropOverlay.IsVisible = false;
@@ -1754,13 +1835,18 @@ public partial class PockAiCard : UserControl, ICard
             return;
         }
 
-        var files = e.Data.GetFiles()?.ToList();
+        var files = e.DataTransfer.TryGetFiles()?.ToList();
         if (files is null || files.Count == 0)
         {
             return;
         }
 
-        var path = files[0].TryGetLocalPath();
+        if (!CanManage) return;
+        foreach (var file in files.Take(_agentMode ? files.Count : 1)) AddLocalFile(file.TryGetLocalPath());
+    }
+
+    private void AddLocalFile(string? path)
+    {
         if (string.IsNullOrEmpty(path) || !File.Exists(path))
         {
             _ctx.SetStatus("只支持本机文件");
@@ -1779,7 +1865,7 @@ public partial class PockAiCard : UserControl, ICard
                 return;
             }
 
-            if (!_attachedFiles.Contains(path))
+            if (!_attachedFiles.Contains(path, StringComparer.OrdinalIgnoreCase))
             {
                 _attachedFiles.Add(path);
             }
@@ -1794,6 +1880,7 @@ public partial class PockAiCard : UserControl, ICard
         {
             try
             {
+                if (new FileInfo(path).Length > MaxImageBytes) { _ctx.SetStatus("图片超过 20 MB"); return; }
                 AttachImage(File.ReadAllBytes(path), mime, name);
             }
             catch (Exception ex)

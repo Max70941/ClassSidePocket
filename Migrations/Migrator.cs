@@ -26,6 +26,7 @@ public static class SettingsMigrator
     /// </summary>
     public static void Migrate(PocketSettings settings)
     {
+        // UseClassicSettings 是可选的界面偏好，缺失时由模型默认值处理，不改动已有设置。
         if (settings.ConfigVersion < 1)
         {
             // 1.7 版本只有四种模式，新版在最前面插入了「时间」模式，
@@ -83,7 +84,7 @@ public static class SettingsMigrator
         {
             // 0.10-dev（ClassSidePocket 重构）：
             // ① 新增呈现模式 key；非法值（含未迁移的空值）一律归到普通选择模式
-            if (settings.PresentationModeKey is not ("normal" or "swipe" or "multi"))
+            if (settings.PresentationModeKey is not ("normal" or "swipe" or "multi" or "sidebar"))
             {
                 settings.PresentationModeKey = "normal";
             }

@@ -51,6 +51,12 @@ public static class AiSettingsSheet
         }, "解锁");
     }
 
+    internal static readonly string?[] ReasoningValues = { null, "Off", "Auto", "Low", "Medium", "High" };
+    internal static readonly string[] ReasoningLabels = { "跟随助手", "关闭", "自动", "低", "中", "高" };
+    internal static readonly string[] SearchLabels = { "跟随 AIIsland", "允许", "禁止" };
+    internal static int SearchIndex(bool? enabled) => enabled switch { true => 1, false => 2, _ => 0 };
+    internal static bool? SearchValue(int index) => index switch { 1 => true, 2 => false, _ => null };
+
     private static void ShowSettingsSheet(CardContext ctx, Action onSaved)
     {
         var settings = ctx.Plugin.Settings;
@@ -178,11 +184,17 @@ public static class AiSettingsSheet
         body.Children.Add(detectIslandField);
         var sourceHint = ctx.Sheets.Hint("");
         body.Children.Add(sourceHint);
+        var search = new ComboBox { ItemsSource = SearchLabels, SelectedIndex = SearchIndex(config.AllowWebSearch),
+            FontSize = ctx.Sheets.FieldSize, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var searchLabel = ctx.Sheets.Label("普通问答联网搜索");
+        body.Children.Add(searchLabel);
+        body.Children.Add(search);
         var custom = new StackPanel { Spacing = 6 };
         body.Children.Add(custom);
         void UpdateSource()
         {
             custom.IsVisible = backendCombo.SelectedIndex == 0;
+            searchLabel.IsVisible = search.IsVisible = backendCombo.SelectedIndex == 2;
             sourceHint.Text = backendCombo.SelectedIndex switch
             {
                 0 => "使用下面填写的接口和密钥。",
@@ -218,6 +230,11 @@ public static class AiSettingsSheet
         body.Children.Add(screenshotField);
         body.Children.Add(voiceField);
         body.Children.Add(agentField);
+        var reasoning = new ComboBox { ItemsSource = ReasoningLabels, FontSize = ctx.Sheets.FieldSize,
+            SelectedIndex = Math.Max(0, Array.IndexOf(ReasoningValues, config.PockAi.ReasoningLevel)),
+            HorizontalAlignment = HorizontalAlignment.Stretch };
+        body.Children.Add(ctx.Sheets.Label("Agent 思考强度"));
+        body.Children.Add(reasoning);
         body.Children.Add(dropField);
         body.Children.Add(askField);
 
@@ -306,8 +323,18 @@ public static class AiSettingsSheet
 
         ctx.Sheets.Open("AI 设置", body, () =>
         {
+            var draft = new AiAccessDraft((AiUnlockMode)Math.Clamp(modeCombo.SelectedIndex, 0, 2),
+                getPin().Trim(), getPassword().Trim(), false, getMinutes(), getDay(), getMonth());
+            if (draft.Validate(ctx.Plugin.Settings) is { } error)
+            {
+                ctx.SetStatus(error);
+                return;
+            }
+
             var backend = (AiBackend)Math.Clamp(backendCombo.SelectedIndex, 0, 2);
             config.Backend = backend;
+            config.AllowWebSearch = SearchValue(search.SelectedIndex);
+            config.PockAi.ReasoningLevel = ReasoningValues[Math.Max(0, reasoning.SelectedIndex)];
             // 旧字段继续同步，回滚旧版本时「跟随 AIIsland」不会丢
             config.FollowAiIsland = backend == AiBackend.FollowConfig;
             config.DetectAiIslandOnStartup = getDetectIsland();
@@ -316,8 +343,7 @@ public static class AiSettingsSheet
             config.Model = string.IsNullOrWhiteSpace(getModel()) ? "deepseek-chat" : getModel();
             config.SystemPrompt = promptBox.Text?.Trim() ?? "";
             config.RenderMarkdown = getMarkdown();
-            config.DailyTokenLimit = ParseLimit(getDay());
-            config.MonthlyTokenLimit = ParseLimit(getMonth());
+            draft.Apply(ctx.Plugin.Settings);
 
             // PockAi 小节（0.11.0.0-dev.1）
             config.PockAi.Enabled = pockAiSwitch.IsChecked == true;
@@ -327,64 +353,6 @@ public static class AiSettingsSheet
             config.PockAi.ShowAgentButton = getAgent();
             config.PockAi.EnableDropFiles = getDrop();
             config.PockAi.EnableAskUser = getAsk();
-
-            // 解锁方式
-            var mode = modeCombo.SelectedIndex switch
-            {
-                1 => AiUnlockMode.SameAsAdmin,
-                2 => AiUnlockMode.CustomPin,
-                _ => AiUnlockMode.None
-            };
-
-            var newPin = getPin();
-            if (mode == AiUnlockMode.CustomPin)
-            {
-                if (!string.IsNullOrWhiteSpace(newPin))
-                {
-                    if (!AiGuard.IsValidPasswordFormat(newPin))
-                    {
-                        ctx.SetStatus("PIN 必须是六位数字");
-                        return;
-                    }
-
-                    config.QuestionPinHash = AiGuard.HashPassword(newPin);
-                }
-                else if (!AiGuard.HasCustomPin(config))
-                {
-                    ctx.SetStatus("请先设置 AI 问答 PIN");
-                    return;
-                }
-            }
-
-            config.UnlockMode = mode;
-            config.UnlockMinutes = Math.Clamp(ParseInt(getMinutes()), 0, 240);
-
-            // AI 管理密码
-            var newPassword = getPassword();
-            if (!string.IsNullOrWhiteSpace(newPassword))
-            {
-                if (!AiGuard.IsValidPasswordFormat(newPassword))
-                {
-                    ctx.SetStatus("AI 管理密码必须是六位数字");
-                    return;
-                }
-
-                ctx.Plugin.Settings.AdminPasswordHash = AiGuard.HashPassword(newPassword);
-                AdminUnlockSession.Unlock();
-            }
-
-            // 选了「与 AI 管理密码相同」却没设过密码，等于没锁
-            if (mode == AiUnlockMode.SameAsAdmin && !AiGuard.HasAdminPassword(ctx.Plugin.Settings))
-            {
-                ctx.SetStatus("请先设置一个六位 AI 管理密码，再选「与 AI 管理密码相同」");
-                return;
-            }
-
-            // 从「需要解锁」切成「无锁」时，把残留状态清掉
-            if (mode == AiUnlockMode.None)
-            {
-                AiUnlockSession.Lock();
-            }
 
             ctx.Plugin.SaveSettings();
             onSaved();
@@ -403,6 +371,11 @@ public static class AiSettingsSheet
             AiGuard.HasAdminPassword(ctx.Plugin.Settings) ? "清除密码" : null,
             () =>
             {
+                if (!AdminUnlockSession.IsUnlocked || config.UnlockMode == AiUnlockMode.SameAsAdmin)
+                {
+                    ctx.SetStatus("请先解锁并改用其他问答解锁方式，再清除管理密码");
+                    return;
+                }
                 ctx.Plugin.Settings.AdminPasswordHash = "";
                 AdminUnlockSession.Unlock();
                 ctx.Plugin.SaveSettings();
@@ -410,10 +383,6 @@ public static class AiSettingsSheet
                 ShowSettingsSheet(ctx, onSaved);
             });
     }
-
-    private static int ParseLimit(string text) => Math.Max(ParseInt(text), 0);
-
-    private static int ParseInt(string text) => int.TryParse(text, out var value) ? value : 0;
 
     /// <summary>放大比例解析：夹在 1.2 ~ 2.5，非法输入回落到 1.5。</summary>
     private static double ParseScale(string text)

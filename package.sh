@@ -65,7 +65,7 @@ rm -f "$SRCZIP"
 (cd "$ROOT" && zip -q -r "$SRCZIP" . \
   -x 'bin/*' -x 'obj/*' -x '*/bin/*' -x '*/obj/*' \
   -x 'core.*' \
-  -x '.git/*' \
+  -x '.git/*' -x '*/.git/*' -x 'verification/pr-workspace/*' \
   -x '*.cipx' -x '*.zip' -x 'preview.png')
 
 echo "==> 校验程序包不含源码 / 文档"

@@ -10,6 +10,18 @@ public class TypographySettings
     /// </summary>
     public string FontFamily { get; set; } = "";
 
+    /// <summary>卡片文字的 #RRGGBB 或 #AARRGGBB 色值，空字符串跟随主题。</summary>
+    public string FontColor { get; set; } = "";
+
+    public static bool TryFontColor(string? text, out Avalonia.Media.Color color)
+    {
+        color = default;
+        return text is { Length: 7 or 9 } && text[0] == '#' && Avalonia.Media.Color.TryParse(text, out color);
+    }
+
+    public static string FormatFontColor(Avalonia.Media.Color color) =>
+        color.A == 255 ? $"#{color.R:X2}{color.G:X2}{color.B:X2}" : $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+
     /// <summary>
     /// 基准字号（DIP）。窗口里大部分文字按这个字号缩放。
     /// </summary>

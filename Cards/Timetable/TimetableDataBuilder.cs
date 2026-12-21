@@ -72,6 +72,8 @@ public sealed class TimetableViewModel
 
     /// <summary>科目显示方式是否用简称。</summary>
     public bool UseShortName { get; set; }
+    public bool ShowProgress { get; init; } = true;
+    public bool ShowBreakCountdown { get; init; } = true;
 
     /// <summary>
     /// 结构状态码（AdvancedTimeIsland 思路）：只有课表结构层面的量（行集合、当前行位置、
@@ -103,8 +105,18 @@ public static class TimetableDataBuilder
             return null;
         }
 
-        // ---- 选课表：今天，或按模式切明天（ATI 思路：放学后 / 空课表自动切）----
-        var plan = lessons.CurrentClassPlan;
+        var vm = BuildRows(lessons.CurrentClassPlan, lessons.CurrentState,
+            () => lessons.GetClassPlanByDate(now.Date.AddDays(1), out _), profileService, settings, now);
+        if (vm is null) return null;
+        vm.StatusLine = BuildStatusLine(lessons, vm, vm.Rows.FindIndex(r => r.State == TimetableRowState.Current));
+        vm.NextLessonText = BuildNextLessonText(lessons, vm);
+        return vm;
+    }
+
+    // 选表和行过滤只使用本次快照，明天的课表按需获取。
+    internal static TimetableViewModel? BuildRows(ClassPlan? plan, TimeState state, Func<ClassPlan?> tomorrowPlan,
+        IProfileService? profileService, TimetableSettings settings, DateTime now)
+    {
         var isTomorrow = false;
         // 0.10.6-dev 修「放学后不切明天课表」：原来只认 CurrentState == AfterSchool，而 CI 只在
         // 当前时刻落在「放学」类型时间项的区间内才报 AfterSchool——很多档案最后一节后没有放学项，
@@ -113,7 +125,7 @@ public static class TimetableDataBuilder
         var allPassed = AllTimeItemsPassed(
             plan?.ValidTimeLayoutItems.Select(i => i.EndTime) ?? Enumerable.Empty<TimeSpan>(),
             now.TimeOfDay);
-        var afterSchool = lessons.CurrentState == TimeState.AfterSchool || plan is null
+        var afterSchool = state == TimeState.AfterSchool || plan is null
             || !plan.IsEnabled || allPassed;
         var todayDisplayable = plan is { IsEnabled: true } && HasDisplayableRows(plan);
 
@@ -121,7 +133,7 @@ public static class TimetableDataBuilder
         {
             case 1 when afterSchool:
             case 2 when !todayDisplayable:
-                var tomorrow = lessons.GetClassPlanByDate(now.Date.AddDays(1), out _);
+                var tomorrow = tomorrowPlan();
                 if (tomorrow is { IsEnabled: true } && HasDisplayableRows(tomorrow))
                 {
                     plan = tomorrow;
@@ -140,8 +152,10 @@ public static class TimetableDataBuilder
             HasPlan = true,
             PlanName = plan.Name,
             IsTomorrow = isTomorrow,
-            State = lessons.CurrentState,
-            UseShortName = settings.NameStyle == 1
+            State = state,
+            UseShortName = settings.NameStyle == 1,
+            ShowProgress = settings.ShowProgress,
+            ShowBreakCountdown = settings.ShowBreakCountdown
         };
 
         var subjects = profileService?.Profile?.Subjects;
@@ -221,7 +235,7 @@ public static class TimetableDataBuilder
         }
 
         // 课间行缺时间点或区间为空时，用「上一节结束 → 下一节开始」的间隙兜底定位
-        if (currentIndex < 0 && vm.State == TimeState.Breaking)
+        if (settings.ShowBreakRows && currentIndex < 0 && vm.State == TimeState.Breaking)
         {
             var prevLesson = vm.Rows.LastOrDefault(r => !r.IsBreak && r.State == TimetableRowState.Past);
             var nextLesson = vm.Rows.FirstOrDefault(r => !r.IsBreak && r.State == TimetableRowState.Future);
@@ -259,10 +273,6 @@ public static class TimetableDataBuilder
             currentIndex = visible.FindIndex(r => r.State == TimetableRowState.Current);
         }
 
-        vm.State = lessons.CurrentState;
-        vm.StatusLine = BuildStatusLine(lessons, vm, currentIndex, timeOfDay);
-        vm.NextLessonText = BuildNextLessonText(lessons, vm);
-
         // ---- 结构状态码：行签名 + 当前行 + 表头 + 空态（不含任何时间量）----
         vm.StateCode = BuildStateCode(vm, currentIndex, settings);
         return vm;
@@ -280,7 +290,7 @@ public static class TimetableDataBuilder
     public static bool AllTimeItemsPassed(IEnumerable<TimeSpan> endTimes, TimeSpan timeOfDay)
         => endTimes.All(end => timeOfDay >= end);
 
-    private static string BuildStatusLine(ILessonsService lessons, TimetableViewModel vm, int currentIndex, TimeSpan now)
+    private static string BuildStatusLine(ILessonsService lessons, TimetableViewModel vm, int currentIndex)
     {
         var current = currentIndex >= 0 ? vm.Rows[currentIndex] : null;
         if (vm.IsTomorrow)
@@ -292,8 +302,9 @@ public static class TimetableDataBuilder
         {
             TimeState.OnClass when current is { IsBreak: false } =>
                 $"第 {current.Period} 节 · 还剩 {FormatLeft(current.LeftTime)}",
-            TimeState.Breaking when current is { IsBreak: true } =>
+            TimeState.Breaking when vm.ShowBreakCountdown && current is { IsBreak: true } =>
                 $"课间 · {FormatLeft(current.LeftTime)} 后上下一节",
+            TimeState.Breaking => "课间休息",
             TimeState.PrepareOnClass =>
                 $"准备上课 · {FormatLeft(lessons.OnClassLeftTime)} 后开始",
             TimeState.AfterSchool => "已放学，今天辛苦了",
@@ -341,6 +352,7 @@ public static class TimetableDataBuilder
         sb.Append(vm.UseShortName ? 's' : 'f').Append('|');
         sb.Append(settings.HideFinishedLessons ? 'h' : 'a').Append('|');
         sb.Append(settings.ShowBreakRows ? 'b' : 'n').Append('|');
+        sb.Append(settings.ShowProgress ? 'p' : '-').Append(settings.ShowBreakCountdown ? 't' : '-');
         sb.Append(currentIndex).Append('|');
         foreach (var row in vm.Rows)
         {

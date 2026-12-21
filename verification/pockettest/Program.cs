@@ -314,21 +314,28 @@ pockSettings.Ai.Backend = AiBackend.AiIslandApi;
 T("三条件齐 → 可用（替换传统卡）",
   PockAiGate.Active(AiIslandLevel.Deep, pockSettings));
 
-// ============ 弹簧放大（0.11.0.0-dev.1）============
-G("SpringMotion 弹簧");
+// ============ 动画参数（对齐 AIIsland WindowsMotion）============
+G("PocketMotion / SpringMotion");
 
+T("AIIsland 时长四档（83/167/250/333）",
+  PocketMotion.FadeMs == 83 && PocketMotion.FastMs == 167 &&
+  PocketMotion.NormalMs == 250 && PocketMotion.SlowMs == 333);
 T("Ease(0)=0, Ease(1)=1",
   Math.Abs(SpringMotion.Ease(0)) < 1e-9 && Math.Abs(SpringMotion.Ease(1) - 1) < 1e-9);
 T("越界钳制",
   Math.Abs(SpringMotion.Ease(-2)) < 1e-9 && Math.Abs(SpringMotion.Ease(2) - 1) < 1e-9);
 
-var overshoot = 0.0;
+var springMonotonic = true;
+var springMax = 0.0;
+var springPrev = -1.0;
 for (var i = 0; i <= 100; i++)
 {
-    overshoot = Math.Max(overshoot, SpringMotion.Ease(i / 100.0));
+  var v = SpringMotion.Ease(i / 100.0);
+  if (v < springPrev) springMonotonic = false;
+  springPrev = v;
+  springMax = Math.Max(springMax, v);
 }
-T("中途有弹簧过冲（>1）", overshoot > 1.0, $"max={overshoot:0.000}");
-T("过冲幅度克制（<1.12）", overshoot < 1.12, $"max={overshoot:0.000}");
+T("Entrance 单调递增且不过冲（≤1）", springMonotonic && springMax <= 1 + 1e-9, $"max={springMax:0.000}");
 T("前端快速起步（Ease(0.3) > 线性）", SpringMotion.Ease(0.3) > 0.3);
 
 // ============ 语音 WAV 封装（0.11.0.1-dev1）============

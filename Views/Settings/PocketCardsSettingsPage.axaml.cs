@@ -20,10 +20,15 @@ namespace ClassSidePocket.Views.Settings;
 public partial class PocketCardsSettingsPage : SettingsPageBase
 {
     private bool _loading;
+    private bool _clearAdminPassword;
 
     public PocketCardsSettingsPage()
     {
         InitializeComponent();
+        SettingsLayout.Connect(this, LayoutToggle, FeatureTimetableCheck);
+        SettingsNavigation.Connect(CardsTabControl, CategoryPages, SelectionIndicator, SaveHint);
+        CardsTabControl.SizeChanged += (_, e) =>
+            NoticeTab.Content = e.NewSize.Width < 360 ? "通知" : "通知与提醒";
         WireSliders();
 
         _loading = true;
@@ -32,7 +37,15 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
 
         // LiveApply 挂在页面级冒泡事件上；ApplyLive 只写「通用 / 通知 / 课表」的控件，
         // AI 字段走手动保存（SaveAi_OnClick），避免绕过锁定态与密码校验
-        LiveApply.Hook(this, () => _loading, ApplyLive);
+        LiveApply.Hook(this, () => _loading, ApplyLive, () => CardsTabControl.SelectedIndex == 2);
+        foreach (var box in new[] { ClassEndDelayBox, ClassEndRepeatBox, ClassEndSecondsBox, ClassEndPeriodBox,
+                     NoticeSecondsBox, NoticeLoopPeriodBox, IslandRotateSecondsBox, TimetableWidthBox,
+                     TimetableHeightBox, TimetableFontScaleBox })
+        {
+            box.LostFocus += (_, _) => { if (!_loading) ApplyNumbers(); };
+        }
+        ShowBreakRowsCheck.IsCheckedChanged += (_, _) => ShowBreakCountdownCheck.IsEnabled = ShowBreakRowsCheck.IsChecked == true;
+        ShowBreakCountdownCheck.IsEnabled = ShowBreakRowsCheck.IsChecked == true;
     }
 
     private static PocketSettings? Settings => PocketPlugin.Current?.Settings;
@@ -133,6 +146,11 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
     {
         var ai = settings.Ai;
 
+        EnablePock.IsChecked = ai.PockAi.Enabled;
+        ReasoningPreference.ItemsSource = AiSettingsSheet.ReasoningLabels;
+        ReasoningPreference.SelectedIndex = Math.Max(0, Array.IndexOf(AiSettingsSheet.ReasoningValues, ai.PockAi.ReasoningLevel));
+        SearchPreference.ItemsSource = AiSettingsSheet.SearchLabels;
+        SearchPreference.SelectedIndex = AiSettingsSheet.SearchIndex(ai.AllowWebSearch);
         AiBackendCombo.SelectedIndex = Math.Clamp((int)ai.EffectiveBackend, 0, 2);
         AiIslandDetectCheck.IsChecked = ai.DetectAiIslandOnStartup;
         UpdateAiIslandUi();
@@ -172,13 +190,11 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
             ? $"{status.Summary}（服务未注册，重启 ClassIsland 后再试）"
             : status.Summary;
         AiIslandLinksPanel.IsVisible = status.Level == AiIslandLevel.Deep;
-        PockAiTeaserText.IsVisible = status.Level == AiIslandLevel.Deep; // 彩蛋：仅 2.0.0.0+ 可见
+        EnablePock.IsEnabled = ReasoningPreference.IsEnabled = status.Level == AiIslandLevel.Deep;
 
         // 未安装 / 版本过低时「直连 AIIsland 公开 API」不可选（需求：选项旁给出原因）
         AiBackendIslandItem.IsEnabled = status.Usable;
-        AiBackendIslandItem.Content = status.Usable
-            ? "直连 AIIsland 公开 API（Key 由 AIIsland 管理）"
-            : $"直连 AIIsland 公开 API（不可用：{status.Summary}）";
+        AiBackendIslandItem.Content = status.Usable ? "直连 AIIsland API" : "直连 AIIsland API（不可用）";
     }
 
     private void RefreshAiIsland_OnClick(object? sender, RoutedEventArgs e)
@@ -213,10 +229,7 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         }
 
         settings.Reminder.EnableClassEndNotice = ClassEndCheck.IsChecked == true;
-        settings.Reminder.DelayMinutes = Math.Clamp(LiveApply.ParseInt(ClassEndDelayBox.Text, 0), 0, 120);
-        settings.Reminder.RepeatCount = Math.Clamp(LiveApply.ParseInt(ClassEndRepeatBox.Text, 1), 1, 10);
-        settings.Reminder.DisplaySeconds = Math.Clamp(LiveApply.ParseInt(ClassEndSecondsBox.Text, 0), 0, 120);
-        settings.Reminder.StopAfterPeriod = LiveApply.ParseLimit(ClassEndPeriodBox.Text);
+        ApplyNumbers();
         settings.Reminder.Text = string.IsNullOrWhiteSpace(ClassEndTextBox.Text)
             ? "第 {period} 节课下课了，休息一下"
             : ClassEndTextBox.Text!.Trim();
@@ -227,10 +240,7 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         settings.Notice.Speed = NoticeSpeedSlider.Value;
         settings.Notice.ShowTicker = NoticeTickerCheck.IsChecked == true;
         settings.Notice.SendToClassIsland = NoticeSendCheck.IsChecked == true;
-        settings.Notice.DisplaySeconds = Math.Clamp(LiveApply.ParseInt(NoticeSecondsBox.Text, 6), 2, 120);
-        settings.Notice.DefaultStopAfterPeriod = Math.Clamp(LiveApply.ParseLimit(NoticeLoopPeriodBox.Text), 0, 20);
         settings.Notice.UseMask = NoticeMaskCheck.IsChecked == true;
-        settings.Notice.IslandRotateSeconds = Math.Clamp(LiveApply.ParseInt(IslandRotateSecondsBox.Text, 6), 2, 120);
 
         var clock = settings.Clock;
         clock.ShowClock = ClockShowCheck.IsChecked == true;
@@ -243,62 +253,63 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         clock.DateFontSize = DateSizeSlider.Value;
         clock.WeatherFontSize = WeatherSizeSlider.Value;
 
-        ApplyTimetableLive(settings, saveAndApply: true);
+        ApplyTimetableLive(settings);
 
         plugin.SaveSettings();
-        plugin.ApplyAppearance();
         plugin.ApplyRuntimeSettings();
 
         SaveStatusText.Text = "已自动保存";
     }
 
-    /// <summary>
-    /// 课表段的写回。saveAndApply = false 时不落盘不套尺寸（给「应用尺寸」按钮的独立流程用）。
-    /// </summary>
-    private void ApplyTimetableLive(PocketSettings settings, bool saveAndApply)
+    private void ApplyNumbers()
+    {
+        if (Settings is not { } settings) return;
+        var reminder = settings.Reminder;
+        reminder.DelayMinutes = LiveApply.ReadNumber(ClassEndDelayBox, reminder.DelayMinutes, 0, 120);
+        reminder.RepeatCount = LiveApply.ReadNumber(ClassEndRepeatBox, reminder.RepeatCount, 1, 10);
+        reminder.DisplaySeconds = LiveApply.ReadNumber(ClassEndSecondsBox, reminder.DisplaySeconds, 0, 120);
+        if (reminder.DisplaySeconds == 1)
+        {
+            reminder.DisplaySeconds = 2;
+            if (!ClassEndSecondsBox.IsFocused) ClassEndSecondsBox.Text = "2";
+        }
+        reminder.StopAfterPeriod = LiveApply.ReadNumber(ClassEndPeriodBox, reminder.StopAfterPeriod, 0, int.MaxValue);
+        var notice = settings.Notice;
+        notice.DisplaySeconds = LiveApply.ReadNumber(NoticeSecondsBox, notice.DisplaySeconds, 2, 120);
+        notice.DefaultStopAfterPeriod = LiveApply.ReadNumber(NoticeLoopPeriodBox, notice.DefaultStopAfterPeriod, 0, 20);
+        notice.IslandRotateSeconds = LiveApply.ReadNumber(IslandRotateSecondsBox, notice.IslandRotateSeconds, 2, 120);
+        var timetable = settings.Timetable;
+        timetable.TimetableWidth = LiveApply.ReadNumber(TimetableWidthBox, timetable.TimetableWidth, 240, 1200);
+        timetable.TimetableHeight = LiveApply.ReadNumber(TimetableHeightBox, timetable.TimetableHeight, 260, 1600);
+        timetable.FontScale = LiveApply.ReadNumber(TimetableFontScaleBox, timetable.FontScale * 100, 70, 180) / 100.0;
+    }
+
+    private void ApplyTimetableLive(PocketSettings settings)
     {
         var timetable = settings.Timetable;
-        if (FeatureTimetableCheck.IsChecked is { } enabled)
-        {
-            settings.Features.Timetable = enabled;
-        }
 
-        timetable.TimetableWidth = Math.Clamp(LiveApply.ParseInt(TimetableWidthBox.Text, 360), 240, 1200);
-        timetable.TimetableHeight = Math.Clamp(LiveApply.ParseInt(TimetableHeightBox.Text, 620), 260, 1600);
-        timetable.FontScale = Math.Clamp(LiveApply.ParseInt(TimetableFontScaleBox.Text, 100), 70, 180) / 100.0;
         timetable.ShowProgress = ShowProgressCheck.IsChecked == true;
         timetable.ShowBreakRows = ShowBreakRowsCheck.IsChecked == true;
         timetable.ShowBreakCountdown = ShowBreakCountdownCheck.IsChecked == true;
         timetable.HideFinishedLessons = HideFinishedCheck.IsChecked == true;
         timetable.NameStyle = NameStyleCombo.SelectedIndex;
         timetable.TomorrowMode = Math.Clamp(TomorrowModeCombo.SelectedIndex, 0, 2);
+    }
 
-        if (saveAndApply)
-        {
-            return;
-        }
-
+    private void ApplyTimetableSize_OnClick(object? sender, RoutedEventArgs e)
+    {
         var plugin = PocketPlugin.Current;
         if (plugin is null)
         {
             return;
         }
 
+        ApplyNumbers();
+        ApplyTimetableLive(plugin.Settings);
         plugin.SaveSettings();
         plugin.ApplyRuntimeSettings();
         plugin.ApplyWindowMetrics(force: true);
         SaveStatusText.Text = "课表尺寸已应用";
-    }
-
-    private void ApplyTimetableSize_OnClick(object? sender, RoutedEventArgs e)
-    {
-        var settings = Settings;
-        if (settings is null)
-        {
-            return;
-        }
-
-        ApplyTimetableLive(settings, saveAndApply: false);
     }
 
     /// <summary>
@@ -349,12 +360,13 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
             return;
         }
 
-        settings.AdminPasswordHash = "";
-        AdminUnlockSession.Unlock();
+        _clearAdminPassword = !_clearAdminPassword;
+        ClearAiPasswordButton.Classes.Set("danger", !_clearAdminPassword);
+        ClearAiPasswordButton.Content = _clearAdminPassword ? "撤销清除" : "清除 AI 管理密码";
         AiLockPanel.IsVisible = false;
         AiFieldsPanel.IsEnabled = true;
         AiPasswordBox.Text = "";
-        AiSaveStatusText.Text = "已清除管理密码（点「保存 AI 设置」后生效）";
+        AiSaveStatusText.Text = _clearAdminPassword ? "待清除管理密码，点「保存 AI 设置」后生效" : "已撤销清除";
     }
 
     private void SaveAi_OnClick(object? sender, RoutedEventArgs e)
@@ -368,81 +380,42 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
 
         var ai = settings.Ai;
 
-        // AI 区域被锁住时不写回，避免把加密后的 Key 覆盖成空值
-        if (AiFieldsPanel.IsEnabled)
+        if (!AiFieldsPanel.IsEnabled)
         {
-            var backend = (AiBackend)Math.Clamp(AiBackendCombo.SelectedIndex, 0, 2);
-            ai.Backend = backend;
-            // 旧字段同步维护，回滚旧版本时「跟随 AIIsland」不丢
-            ai.FollowAiIsland = backend == AiBackend.FollowConfig;
-            ai.DetectAiIslandOnStartup = AiIslandDetectCheck.IsChecked == true;
-            ai.Endpoint = string.IsNullOrWhiteSpace(AiEndpointBox.Text)
-                ? "https://api.deepseek.com/chat/completions"
-                : AiEndpointBox.Text!.Trim();
-            ai.ApiKey = AiKeyBox.Text?.Trim() ?? "";
-            ai.Model = string.IsNullOrWhiteSpace(AiModelBox.Text) ? "deepseek-chat" : AiModelBox.Text!.Trim();
-            ai.SystemPrompt = AiPromptBox.Text?.Trim() ?? "";
-            ai.DailyTokenLimit = ParseLimit(AiDailyBox.Text);
-            ai.MonthlyTokenLimit = ParseLimit(AiMonthlyBox.Text);
-
-            var mode = AiUnlockModeCombo.SelectedIndex switch
-            {
-                (int)AiUnlockMode.SameAsAdmin => AiUnlockMode.SameAsAdmin,
-                (int)AiUnlockMode.CustomPin => AiUnlockMode.CustomPin,
-                _ => AiUnlockMode.None
-            };
-
-            var pin = AiPinBox.Text?.Trim() ?? "";
-            if (mode == AiUnlockMode.CustomPin && pin.Length > 0)
-            {
-                if (!AiGuard.IsValidPasswordFormat(pin))
-                {
-                    AiSaveStatusText.Text = "PIN 必须是六位数字";
-                    return;
-                }
-
-                ai.QuestionPinHash = AiGuard.HashPassword(pin);
-                AiPinBox.Text = "";
-            }
-
-            ai.UnlockMode = mode;
-            ai.UnlockMinutes = Math.Clamp(LiveApply.ParseInt(AiUnlockMinutesBox.Text, 10), 0, 240);
-
-            var password = AiPasswordBox.Text?.Trim() ?? "";
-            if (password.Length > 0)
-            {
-                if (!AiGuard.IsValidPasswordFormat(password))
-                {
-                    AiSaveStatusText.Text = "AI 管理密码必须是六位数字";
-                    return;
-                }
-
-                settings.AdminPasswordHash = AiGuard.HashPassword(password);
-                AiPasswordBox.Text = "";
-                AdminUnlockSession.Unlock();
-            }
-
-            // 选了「与 AI 管理密码相同」却没设过密码，等于没锁，必须拦住
-            if (mode == AiUnlockMode.SameAsAdmin && !AiGuard.HasAdminPassword(settings))
-            {
-                AiSaveStatusText.Text = "选「与 AI 管理密码相同」时，请先在上面设置一个六位 AI 管理密码";
-                return;
-            }
-
-            if (mode == AiUnlockMode.None)
-            {
-                AiUnlockSession.Lock();
-            }
+            AiSaveStatusText.Text = "请先解锁 AI 设置";
+            return;
         }
 
+        var draft = new AiAccessDraft((AiUnlockMode)Math.Clamp(AiUnlockModeCombo.SelectedIndex, 0, 2),
+            AiPinBox.Text?.Trim() ?? "", AiPasswordBox.Text?.Trim() ?? "", _clearAdminPassword,
+            AiUnlockMinutesBox.Text ?? "", AiDailyBox.Text ?? "", AiMonthlyBox.Text ?? "");
+        if (draft.Validate(settings) is { } error)
+        {
+            AiSaveStatusText.Text = error;
+            return;
+        }
+
+        var backend = (AiBackend)Math.Clamp(AiBackendCombo.SelectedIndex, 0, 2);
+        ai.Backend = backend;
+        ai.PockAi.Enabled = EnablePock.IsChecked == true;
+        ai.PockAi.ReasoningLevel = AiSettingsSheet.ReasoningValues[Math.Max(0, ReasoningPreference.SelectedIndex)];
+        ai.AllowWebSearch = AiSettingsSheet.SearchValue(SearchPreference.SelectedIndex);
+        // 旧字段同步维护，回滚旧版本时「跟随 AIIsland」不丢
+        ai.FollowAiIsland = backend == AiBackend.FollowConfig;
+        ai.DetectAiIslandOnStartup = AiIslandDetectCheck.IsChecked == true;
+        ai.Endpoint = string.IsNullOrWhiteSpace(AiEndpointBox.Text)
+            ? "https://api.deepseek.com/chat/completions"
+            : AiEndpointBox.Text!.Trim();
+        ai.ApiKey = AiKeyBox.Text?.Trim() ?? "";
+        ai.Model = string.IsNullOrWhiteSpace(AiModelBox.Text) ? "deepseek-chat" : AiModelBox.Text!.Trim();
+        ai.SystemPrompt = AiPromptBox.Text?.Trim() ?? "";
+        draft.Apply(settings);
+        _clearAdminPassword = false;
+        ClearAiPasswordButton.Classes.Set("danger", true);
+        ClearAiPasswordButton.Content = "清除 AI 管理密码";
+        AiPinBox.Text = AiPasswordBox.Text = "";
         plugin.SaveSettings();
-        plugin.ApplyAppearance();
-
-        AiSaveStatusText.Text = AiFieldsPanel.IsEnabled
-            ? "AI 设置已保存"
-            : "已保存（AI 设置处于锁定状态，本次未改动）";
+        plugin.ApplyRuntimeSettings();
+        AiSaveStatusText.Text = "AI 设置已保存";
     }
-
-    private static int ParseLimit(string? text)
-        => int.TryParse(text, out var value) && value > 0 ? value : 0;
 }

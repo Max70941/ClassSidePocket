@@ -67,6 +67,9 @@ public class AiConfig
     /// </summary>
     public AiBackend Backend { get; set; } = AiBackend.Custom;
 
+    /// <summary>直连普通问答的联网偏好，空值沿用 AIIsland 设置。</summary>
+    public bool? AllowWebSearch { get; set; }
+
     /// <summary>
     /// 启动时检测 AIIsland（只读版本号与安装状态，不做任何其它操作）。默认开启。
     /// </summary>
@@ -122,6 +125,10 @@ public class AiConfig
 /// </remarks>
 public class PockAiSettings
 {
+    /// <summary>只影响当前插件发起的 Agent 任务，空值跟随助手。</summary>
+    public string? ReasoningLevel { get; set; }
+    public string? ChatEffort { get; set; }
+
     /// <summary>
     /// 是否启用 PockAi 问答（设置里的切换开关）。默认关闭 = 菜单里只有传统 AI 问答卡。
     /// AIIsland 版本低于 2.0.0.0 时该开关不可用。

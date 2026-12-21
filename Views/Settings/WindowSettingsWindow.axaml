@@ -1,12 +1,17 @@
 <Window xmlns="https://github.com/avaloniaui"
+        xmlns:motion="using:ClassSidePocket.PresentationModes"
+        xmlns:local="using:ClassSidePocket.Views.Settings"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="ClassSidePocket.Views.Settings.WindowSettingsWindow"
         Title="ClassSidePocket 窗口设置"
-        Width="560" Height="700" MinWidth="480" MinHeight="560"
+        Width="560" Height="700" MinWidth="320" MinHeight="400"
         FontSize="13"
         WindowStartupLocation="CenterScreen">
 
     <Window.Styles>
+        <Style Selector="CheckBox /template/ ContentPresenter">
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
         <Style Selector="TextBlock.section">
             <Setter Property="FontSize" Value="15" />
             <Setter Property="FontWeight" Value="SemiBold" />
@@ -29,181 +34,200 @@
             <Setter Property="Padding" Value="16,14" />
             <Setter Property="Margin" Value="0,6,0,0" />
         </Style>
-        <Style Selector="Button.mini">
-            <Setter Property="Height" Value="30" />
-            <Setter Property="MinHeight" Value="0" />
-            <Setter Property="Padding" Value="10,0" />
-            <Setter Property="FontSize" Value="12" />
-            <Setter Property="CornerRadius" Value="6" />
-        </Style>
+        <StyleInclude Source="avares://ClassSidePocket/Views/Settings/SettingsStyles.axaml" />
     </Window.Styles>
 
-    <Grid RowDefinitions="Auto,*">
+    <Grid Classes="preferenceRoot" RowDefinitions="Auto,*">
 
         <!-- ===================== 小幕布：窗口位置实时预览 ===================== -->
-        <Border Grid.Row="0" Classes="card" Margin="16,14,16,4" Padding="14">
+        <Border Grid.Row="0" Classes="card preview" Margin="16,14,16,4" Padding="14">
             <StackPanel>
-                <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Text="小幕布 · 位置预览" Classes="section" Margin="0" VerticalAlignment="Center" />
+                <StackPanel Spacing="2">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Text="窗口位置预览" Classes="section" Margin="0" VerticalAlignment="Center" />
+                        <Button Name="LayoutToggle" Classes="layoutChoice" Grid.Column="1" />
+                    </Grid>
                     <TextBlock Name="CurtainInfoText" Classes="tip" Margin="0"
                                VerticalAlignment="Center" HorizontalAlignment="Right" />
-                </Grid>
+                </StackPanel>
                 <Border Name="CurtainFrame" Background="#14101010" CornerRadius="8"
-                        Height="150" Margin="0,8,0,0">
+                        Height="120" Margin="0,8,0,0">
                     <Canvas Name="CurtainCanvas" />
                 </Border>
                 <TextBlock Classes="tip"
-                           Text="按屏幕工作区比例绘制（底部深色条 = 任务栏，左侧灰方块 = 桌面图标）：蓝色 = 面板当前位置与大小（随下方改动平滑移动）；灰色 = 收起后的小图标。改动会先在这里看到，再反映到真实窗口。" />
+                           Text="蓝色为当前窗口，灰色为收起图标。可在下方修改普通窗口尺寸和位置。" />
             </StackPanel>
         </Border>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                       Margin="16,0,16,16">
-            <StackPanel Spacing="4" Margin="0,2,0,0">
+            <StackPanel Classes.animated-intro="{x:Static motion:PocketMotion.SettingsIntro}" MaxWidth="960" Spacing="4" Margin="0,2,0,0">
 
-                <TextBlock Text="窗口大小与位置" Classes="section" Margin="0,6,0,0" />
-                <Border Classes="card">
-                    <StackPanel Spacing="2">
-                        <Grid ColumnDefinitions="190,*,Auto,90,Auto">
-                            <TextBlock Text="正常尺寸" Classes="label" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Name="WindowWidthBox" FontSize="12" MinHeight="30"
-                                     Watermark="320" HorizontalAlignment="Left" Width="110" />
-                            <TextBlock Grid.Column="2" Text="×" Classes="label" Margin="8,0,8,0"
-                                       VerticalAlignment="Center" />
-                            <TextBox Grid.Column="3" Name="WindowHeightBox" FontSize="12" MinHeight="30"
-                                     Watermark="460" />
-                            <TextBlock Grid.Column="4" Text="像素" Classes="label" Margin="8,0,0,0"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                        <TextBlock Classes="tip"
-                                   Text="这是「AI 问答 / 控制面板」使用的尺寸。拖动窗口边缘后，这里的数字会自动跟着变。" />
+                <local:SettingsSection Name="SizeSection" Title="窗口大小与位置"
+                                       Description="常规与最简尺寸、坐标"
+                                       Icon="M3 9V3H9 M13 3H19V9 M19 13V19H13 M9 19H3V13 M8 8H14V14H8Z" IsExpanded="True">
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+                            <local:SettingRow ColumnDefinitions="190,*,Auto,*,Auto">
+                                <TextBlock Text="正常尺寸" Classes="label" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Name="WindowWidthBox"
+                                         Watermark="320" HorizontalAlignment="Stretch" MinWidth="58" />
+                                <TextBlock Grid.Column="2" Text="×" Classes="label" Margin="8,0,8,0"
+                                           VerticalAlignment="Center" />
+                                <TextBox Grid.Column="3" Name="WindowHeightBox"
+                                         Watermark="460" />
+                                <TextBlock Grid.Column="4" Text="像素" Classes="label" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </local:SettingRow>
+                            <TextBlock Classes="tip"
+                                       Text="普通和卡包模式使用此尺寸。窗口模式按卡片记忆大小，侧边栏宽度在「呈现模式」中设置。" />
 
-                        <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
-                            <TextBlock Text="最简大小模式" Classes="label" />
-                            <CheckBox Grid.Column="1" Name="CompactModeCheck"
-                                      Content="切到「时间」或「通知」时自动缩到最简尺寸"
-                                      Click="CompactMode_OnClick" />
-                        </Grid>
-                        <Grid ColumnDefinitions="190,*,Auto,90,Auto" Margin="0,6,0,0">
-                            <TextBlock Text="最简尺寸" Classes="label" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Name="CompactWidthBox" FontSize="12" MinHeight="30"
-                                     Watermark="240" HorizontalAlignment="Left" Width="110" />
-                            <TextBlock Grid.Column="2" Text="×" Classes="label" Margin="8,0,8,0"
-                                       VerticalAlignment="Center" />
-                            <TextBox Grid.Column="3" Name="CompactHeightBox" FontSize="12" MinHeight="30"
-                                     Watermark="200" />
-                            <TextBlock Grid.Column="4" Text="像素" Classes="label" Margin="8,0,0,0"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                        <TextBlock Classes="tip"
-                                   Text="勾选后，时间和通知卡片用上面的小尺寸；AI 问答和控制面板不论内容多少，都保持正常尺寸。" />
+                            <local:SettingRow ColumnDefinitions="190,*">
+                                <TextBlock Text="最简大小模式" Classes="label" />
+                                <CheckBox Grid.Column="1" Name="CompactModeCheck"
+                                          Content="切到「时间」或「通知」时自动缩到最简尺寸"
+                                          Click="CompactMode_OnClick" />
+                            </local:SettingRow>
+                            <local:SettingRow ColumnDefinitions="190,*,Auto,*,Auto">
+                                <TextBlock Text="最简尺寸" Classes="label" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Name="CompactWidthBox"
+                                         Watermark="240" HorizontalAlignment="Stretch" MinWidth="58" />
+                                <TextBlock Grid.Column="2" Text="×" Classes="label" Margin="8,0,8,0"
+                                           VerticalAlignment="Center" />
+                                <TextBox Grid.Column="3" Name="CompactHeightBox"
+                                         Watermark="200" />
+                                <TextBlock Grid.Column="4" Text="像素" Classes="label" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </local:SettingRow>
+                            <TextBlock Classes="tip"
+                                       Text="勾选后，时间和通知卡片用上面的小尺寸；AI 问答和控制面板不论内容多少，都保持正常尺寸。" />
 
-                        <Grid ColumnDefinitions="190,*,Auto,90,Auto" Margin="0,14,0,0">
-                            <TextBlock Text="窗口位置" Classes="label" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Name="LeftBox" FontSize="12" MinHeight="30"
-                                     Watermark="自动" HorizontalAlignment="Left" Width="110" />
-                            <TextBlock Grid.Column="2" Text="×" Classes="label" Margin="8,0,8,0"
-                                       VerticalAlignment="Center" />
-                            <TextBox Grid.Column="3" Name="TopBox" FontSize="12" MinHeight="30"
-                                     Watermark="自动" />
-                            <TextBlock Grid.Column="4" Text="像素（屏幕 X / Y）" Classes="label" Margin="8,0,0,0"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                        <TextBlock Classes="tip"
-                                   Text="留空表示自动放在屏幕右侧居中。拖动窗口后这里的坐标会自动同步。" />
+                            <local:SettingRow ColumnDefinitions="190,*,Auto,*,Auto">
+                                <TextBlock Text="窗口位置（X / Y）" Classes="label" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Name="LeftBox"
+                                         Watermark="自动" HorizontalAlignment="Stretch" MinWidth="58" />
+                                <TextBlock Grid.Column="2" Text="×" Classes="label" Margin="8,0,8,0"
+                                           VerticalAlignment="Center" />
+                                <TextBox Grid.Column="3" Name="TopBox"
+                                         Watermark="自动" />
+                                <TextBlock Grid.Column="4" Text="像素" Classes="label" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </local:SettingRow>
+                            <TextBlock Classes="tip"
+                                       Text="自由定位时可修改坐标。留空会自动靠右、垂直居中。磁吸模式请在「停靠与收起」中调整。" />
 
-                        <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
-                            <TextBlock Text="窗口层级" Classes="label" />
-                            <ComboBox Grid.Column="1" Name="LayerCombo" HorizontalAlignment="Stretch"
-                                      SelectionChanged="LayerCombo_OnSelectionChanged">
-                                <ComboBoxItem Content="普通窗口（和别的窗口一样）" />
-                                <ComboBoxItem Content="置顶（总在最前面）" />
-                                <ComboBoxItem Content="置底（贴在主窗口后方，不遮挡课件）" />
-                                <ComboBoxItem Content="跟随主窗口（与 ClassIsland 层级设置保持一致）" />
-                            </ComboBox>
-                        </Grid>
-                        <TextBlock Classes="tip"
-                                   Text="「跟随主窗口」= 镜像 ClassIsland 设置里的窗口层级：宿主置底它就置底、宿主置顶它就置顶（0.10.9 起默认，上课时不会一直压在课件上面）。「置底」= 贴在主窗口正后方，只和主窗口比层级，不压桌面图标和任务栏。" />
+                        </StackPanel>
+                    </Border>
+                </local:SettingsSection>
 
-                        <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
-                            <TextBlock Text="显示策略" Classes="label" />
-                            <StackPanel Grid.Column="1" Spacing="4">
-                                <ComboBox Name="DisplayModeCombo" HorizontalAlignment="Stretch"
-                                          SelectionChanged="DisplayModeCombo_OnSelectionChanged">
-                                    <ComboBoxItem Content="常显（不受主程序影响）" />
-                                    <ComboBoxItem Content="跟随主界面（主界面隐藏时一起隐藏）" />
-                                    <ComboBoxItem Content="自定义（上课时按下方规则处理）" />
+                <local:SettingsSection Name="PolicySection" Title="层级与显示策略"
+                                       Description="层级、可见性与上课行为"
+                                       Icon="M2 7L11 3L20 7L11 11Z M2 11L11 15L20 11 M2 15L11 19L20 15">
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+                            <local:SettingRow ColumnDefinitions="190,*">
+                                <TextBlock Text="窗口层级" Classes="label" />
+                                <ComboBox Grid.Column="1" Name="LayerCombo" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="普通窗口" />
+                                    <ComboBoxItem Content="置顶" />
+                                    <ComboBoxItem Content="置底" />
+                                    <ComboBoxItem Content="跟随主窗口" />
                                 </ComboBox>
-                                <TextBlock Name="ClassBehaviorTip" Classes="tip" Margin="0"
-                                           Text="「跟随主界面」与 ClassIsland 主界面的实际显示状态同步（含上课自动隐藏），主界面出现 / 消失时口袋跟着走。" />
-                            </StackPanel>
-                        </Grid>
+                            </local:SettingRow>
+                            <TextBlock Classes="tip"
+                                       Text="「跟随主窗口」与 ClassIsland 的窗口层级保持一致。「置底」= 贴在主窗口正后方，只和主窗口比层级，不压桌面图标和任务栏。" />
 
-                        <Grid ColumnDefinitions="190,*" Margin="0,6,0,0" Name="ClassBehaviorHost">
-                            <TextBlock Text="上课时" Classes="label" />
-                            <ComboBox Grid.Column="1" Name="ClassBehaviorCombo" HorizontalAlignment="Stretch">
-                                <ComboBoxItem Content="保持显示（不干预）" />
-                                <ComboBoxItem Content="自动隐藏（下课 / 放学后恢复）" />
-                                <ComboBoxItem Content="收到屏幕右缘（留一条把手，悬停拉回）" />
-                            </ComboBox>
-                        </Grid>
-                        <TextBlock Name="ClassBehaviorTip2" Classes="tip"
-                                   Text="收边说明：整窗滑出屏幕右缘、只留一条 6px 把手，把鼠标移上去自动拉回、离开约一秒后重新收边；上课期间拖动窗口视为手动摆位，本节课不再自动收边。收边位置不会写进存档。" />
+                            <local:SettingRow ColumnDefinitions="190,*">
+                                <TextBlock Text="显示策略" Classes="label" />
+                                <StackPanel Grid.Column="1" Spacing="4">
+                                    <ComboBox Name="DisplayModeCombo" HorizontalAlignment="Stretch"
+                                              SelectionChanged="DisplayModeCombo_OnSelectionChanged">
+                                        <ComboBoxItem Content="常显" />
+                                        <ComboBoxItem Content="跟随主界面" />
+                                        <ComboBoxItem Content="自定义" />
+                                    </ComboBox>
+                                    <TextBlock Name="ClassBehaviorTip" Classes="tip" Margin="0"
+                                               Text="「跟随主界面」与 ClassIsland 主界面的实际显示状态同步（含上课自动隐藏），主界面出现 / 消失时口袋跟着走。" />
+                                </StackPanel>
+                            </local:SettingRow>
 
-                        <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
-                            <TextBlock Text="位置模式" Classes="label" />
-                            <ComboBox Grid.Column="1" Name="PositionModeCombo" HorizontalAlignment="Stretch">
-                                <ComboBoxItem Content="自由（拖动收起的小图标决定位置，展开后窗口就在图标附近）" />
-                                <ComboBoxItem Content="磁吸右侧（贴屏幕右缘，可用下面的像素微调）" />
-                            </ComboBox>
-                        </Grid>
-                        <Grid ColumnDefinitions="190,*,Auto,90,Auto" Margin="0,6,0,0">
-                            <TextBlock Text="磁吸微调" Classes="label" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Name="SnapOffsetXBox" FontSize="12" MinHeight="30"
-                                     Watermark="0" HorizontalAlignment="Left" Width="110" />
-                            <TextBlock Grid.Column="2" Text="/" Classes="label" Margin="8,0,8,0"
-                                       VerticalAlignment="Center" />
-                            <TextBox Grid.Column="3" Name="SnapTopBox" FontSize="12" MinHeight="30"
-                                     Watermark="保持当前" />
-                            <TextBlock Grid.Column="4" Text="像素（距右缘 / 顶边 Y）" Classes="label" Margin="8,0,0,0"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                        <TextBlock Classes="tip"
-                                   Text="仅磁吸右侧模式生效：左边是离屏幕右边缘的距离（0 = 紧贴边缘留 12px），右边固定窗口顶边的 Y 坐标，留空保持当前高度。" />
+                            <local:SettingRow ColumnDefinitions="190,*" Name="ClassBehaviorHost">
+                                <TextBlock Text="上课时" Classes="label" />
+                                <ComboBox Grid.Column="1" Name="ClassBehaviorCombo" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="保持显示" />
+                                    <ComboBoxItem Content="自动隐藏" />
+                                    <ComboBoxItem Content="收到屏幕右缘" />
+                                </ComboBox>
+                            </local:SettingRow>
+                            <TextBlock Name="ClassBehaviorTip2" Classes="tip"
+                                       Text="自动隐藏会在下课后恢复。收边时把鼠标移到屏幕右缘的把手即可展开。上课期间手动拖动窗口，本节课不再自动收边。" />
 
-                        <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
-                            <TextBlock Text="锁定位置" Classes="label" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <ToggleSwitch Name="LockPositionCheck" />
-                                <TextBlock Text="开启后收起的小图标不可拖动，位置只由上面的坐标决定（双击展开不受影响）"
-                                           Classes="tip" VerticalAlignment="Center" Margin="0" />
-                            </StackPanel>
-                        </Grid>
+                        </StackPanel>
+                    </Border>
+                </local:SettingsSection>
 
-                        <Grid ColumnDefinitions="190,*,Auto,90" Margin="0,12,0,0">
-                            <TextBlock Text="收起后的图标大小" Classes="label" VerticalAlignment="Center" />
-                            <TextBox Grid.Column="1" Name="CollapsedSizeBox" FontSize="12" MinHeight="30"
-                                     Watermark="62" HorizontalAlignment="Left" Width="110" />
-                            <TextBlock Grid.Column="2" Text="像素" Classes="label" Margin="8,0,8,0"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="3" Text="36 ~ 160" Classes="label" Opacity="0.6"
-                                       VerticalAlignment="Center" />
-                        </Grid>
-                        <TextBlock Classes="tip"
-                                   Text="收起后只显示一个小图标：按住左键 / 手指可以拖动位置，双击展开。" />
+                <local:SettingsSection Name="DockSection" Title="停靠与收起"
+                                       Description="磁吸、锁定与收起图标"
+                                       Icon="M3 3H19V19H3Z M14 3V19 M5 11H11 M8 8L11 11L8 14">
+                    <Border Classes="card">
+                        <StackPanel Spacing="2">
+                            <local:SettingRow ColumnDefinitions="190,*">
+                                <TextBlock Text="位置模式" Classes="label" />
+                                <ComboBox Grid.Column="1" Name="PositionModeCombo" HorizontalAlignment="Stretch">
+                                    <ComboBoxItem Content="自由定位" />
+                                    <ComboBoxItem Content="磁吸右侧" />
+                                </ComboBox>
+                            </local:SettingRow>
+                            <local:SettingRow ColumnDefinitions="190,*,Auto,*,Auto">
+                                <TextBlock Text="磁吸微调（右距 / 顶边）" Classes="label" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Name="SnapOffsetXBox"
+                                         Watermark="0" HorizontalAlignment="Stretch" MinWidth="58" />
+                                <TextBlock Grid.Column="2" Text="/" Classes="label" Margin="8,0,8,0"
+                                           VerticalAlignment="Center" />
+                                <TextBox Grid.Column="3" Name="SnapTopBox"
+                                         Watermark="保持当前" />
+                                <TextBlock Grid.Column="4" Text="像素" Classes="label" Margin="8,0,0,0"
+                                           VerticalAlignment="Center" />
+                            </local:SettingRow>
+                            <TextBlock Classes="tip"
+                                       Text="磁吸时，左栏设置默认边距以外的右侧留白（0–400 像素）。右栏设置顶边 Y 坐标，留空保持当前高度。" />
 
-                        <Grid ColumnDefinitions="190,*" Margin="0,12,0,0">
-                            <TextBlock Text="立即应用" Classes="label" />
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
-                                <Button Classes="mini" Content="应用大小与位置" Click="ApplyBounds_OnClick" />
-                                <TextBlock Text="上面的改动通常自动生效；若窗口没有反应，点这里强制应用一次。"
-                                           Classes="tip" VerticalAlignment="Center" Margin="0" />
-                            </StackPanel>
-                        </Grid>
+                            <local:SettingRow ColumnDefinitions="190,*">
+                                <TextBlock Text="锁定位置" Classes="label" />
+                                <WrapPanel Grid.Column="1" Orientation="Horizontal" LineSpacing="6" ItemSpacing="8">
+                                    <ToggleSwitch Name="LockPositionCheck" />
+                                    <TextBlock Text="开启后收起的小图标不可拖动，位置只由上面的坐标决定（双击展开不受影响）"
+                                               Classes="tip" VerticalAlignment="Center" Margin="0" />
+                                </WrapPanel>
+                            </local:SettingRow>
 
-                        <TextBlock Name="SaveStatusText" Classes="tip" Margin="0,10,0,0" Opacity="0.7" />
-                    </StackPanel>
-                </Border>
+                            <local:SettingRow ColumnDefinitions="190,*,Auto,90">
+                                <TextBlock Text="收起后的图标大小" Classes="label" VerticalAlignment="Center" />
+                                <TextBox Grid.Column="1" Name="CollapsedSizeBox"
+                                         Watermark="62" HorizontalAlignment="Stretch" MinWidth="58" />
+                                <TextBlock Grid.Column="2" Text="像素" Classes="label" Margin="8,0,8,0"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="3" Text="36 ~ 160" Classes="label" Opacity="0.6"
+                                           VerticalAlignment="Center" />
+                            </local:SettingRow>
+                            <TextBlock Classes="tip"
+                                       Text="收起后只显示一个小图标：按住左键 / 手指可以拖动位置，双击展开。" />
+
+                        </StackPanel>
+                    </Border>
+                </local:SettingsSection>
+                <StackPanel Spacing="4">
+                    <local:SettingRow ColumnDefinitions="190,*">
+                        <TextBlock Text="立即应用" Classes="label" />
+                        <WrapPanel Grid.Column="1" Orientation="Horizontal" LineSpacing="6" ItemSpacing="8">
+                            <Button Classes="mini accent" Name="ApplyBoundsButton" Content="应用大小与位置" Click="ApplyBounds_OnClick" />
+                            <TextBlock Text="改动会自动生效，也可点此重新应用。"
+                                       Classes="tip" VerticalAlignment="Center" Margin="0" />
+                        </WrapPanel>
+                    </local:SettingRow>
+
+                    <TextBlock Name="SaveStatusText" Classes="tip" Margin="0,10,0,0" Opacity="0.7" />
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
     </Grid>

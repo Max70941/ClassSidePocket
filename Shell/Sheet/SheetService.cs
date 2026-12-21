@@ -55,6 +55,7 @@ public sealed class SheetService
     private readonly DispatcherTimer _motion = new() { Interval = TimeSpan.FromMilliseconds(16) };
     private long _started;
     private double _from;
+    private double _offsetFrom;
     private bool _closing;
     private IInputElement? _returnFocus;
 
@@ -62,11 +63,7 @@ public sealed class SheetService
     {
         this.surface = surface;
         surface.SheetCard.RenderTransform = _offset;
-        _motion.Tick += (_, _) =>
-        {
-            var elapsed = Stopwatch.GetElapsedTime(_started).TotalMilliseconds;
-            ApplyMotionFrame(elapsed / (_closing ? 160 : 200));
-        };
+        _motion.Tick += (_, _) => ApplyMotionFrame(Stopwatch.GetElapsedTime(_started).TotalMilliseconds);
     }
 
     private Action? _sheetOk;
@@ -104,6 +101,7 @@ public sealed class SheetService
         {
             _returnFocus = TopLevel.GetTopLevel(surface.SheetHost)?.FocusManager?.GetFocusedElement();
             surface.SheetHost.Opacity = 0;
+            _offset.Y = 14;
             surface.SheetHost.IsVisible = true;
         }
         surface.SheetScroll.Offset = default;
@@ -121,22 +119,33 @@ public sealed class SheetService
         Animate(true);
     }
 
-    // 中途反向时从当前透明度续播。共用一只计时器，避免旧的关闭回调清掉新表单。
+    // 中途反向时从当前透明度和偏移续播。共用一只计时器，避免旧的关闭回调清掉新表单。
+    // 与 AIIsland 浮层一致：位移走 167ms Entrance，遮罩透明度走 83ms 淡入淡出。
     private void Animate(bool closing)
     {
         _closing = closing;
         _from = surface.SheetHost.Opacity;
+        _offsetFrom = _offset.Y;
         _started = Stopwatch.GetTimestamp();
+        if (!PocketMotion.Enabled)
+        {
+            ApplyMotionFrame(PocketMotion.FastMs);
+            return;
+        }
+
         _motion.Start();
-        ApplyMotionFrame(_from == (closing ? 0 : 1) ? 1 : 0);
+        ApplyMotionFrame(0);
     }
 
-    private void ApplyMotionFrame(double fraction)
+    private void ApplyMotionFrame(double elapsedMs)
     {
-        var t = Math.Clamp(fraction, 0, 1);
-        var amount = _closing ? _from * (1 - t * t) : SwipeMotion.Gradient(t, _from, 1);
-        surface.SheetHost.Opacity = amount;
-        _offset.Y = 14 * (1 - amount);
+        var t = PocketMotion.Progress(elapsedMs, PocketMotion.FastMs);
+        var eased = PocketMotion.Entrance.Ease(t);
+        var fade = PocketMotion.Progress(elapsedMs, PocketMotion.FadeMs);
+        surface.SheetHost.Opacity = _closing
+            ? _from * (1 - fade)
+            : _from + (1 - _from) * fade;
+        _offset.Y = _offsetFrom + ((_closing ? 14 : 0) - _offsetFrom) * eased;
         if (t < 1) return;
 
         _motion.Stop();
