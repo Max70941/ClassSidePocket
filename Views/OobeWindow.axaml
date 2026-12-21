@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:motion="using:ClassSidePocket.PresentationModes"
         x:Class="ClassSidePocket.Views.OobeWindow"
         Width="620" Height="430" CanResize="False"
         SystemDecorations="None"
@@ -16,27 +17,19 @@
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="Transitions">
                 <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.3" />
+                    <DoubleTransition Property="Opacity" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
                 </Transitions>
             </Setter>
         </Style>
-        <!-- 品牌区 / 按钮浮现：淡入 + 轻微上浮 -->
+        <!-- 品牌区 / 按钮浮现：按 AIIsland 浮层档位，83ms 淡入 + 167ms 上浮 -->
         <Style Selector="StackPanel.fadeIn">
             <Setter Property="Opacity" Value="0" />
-            <Setter Property="RenderTransform" Value="translateY(14px)" />
+            <Setter Property="RenderTransform" Value="translateY(16px)" />
             <Setter Property="Transitions">
                 <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.45" />
-                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.45" />
-                </Transitions>
-            </Setter>
-        </Style>
-        <!-- 页面切换：淡入 -->
-        <Style Selector="Panel.page">
-            <Setter Property="Opacity" Value="0" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="0:0:0.25" />
+                    <DoubleTransition Property="Opacity" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
+                    <TransformOperationsTransition Property="RenderTransform" Duration="{x:Static motion:PocketMotion.FastDuration}"
+                                                   Easing="{x:Static motion:PocketMotion.Entrance}" />
                 </Transitions>
             </Setter>
         </Style>

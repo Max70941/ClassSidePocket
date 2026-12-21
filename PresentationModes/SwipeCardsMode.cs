@@ -13,7 +13,7 @@ namespace ClassSidePocket.PresentationModes;
 
 /// <summary>
 /// 滑动切换卡片模式（key = "swipe"，0.10.3-dev 实装）：
-/// 滚轮 / 触摸横滑翻页，切换时新卡从对应方向滑入（三次缓出，曲线在 <see cref="SwipeMotion"/>）。
+/// 滚轮 / 触摸横滑翻页，切换时新卡从对应方向滑入（250ms Entrance，曲线在 <see cref="SwipeMotion"/>）。
 /// </summary>
 /// <remarks>
 /// 手势仲裁：滑动判定只挂在 CardHost（内容区）上，窗口拖动走标题栏
@@ -268,13 +268,20 @@ public sealed class SwipeCardsMode : IPresentationMode
         var host = _host.CardHost;
         var width = host.Bounds.Width;
 
-        if (!animate || width <= 0)
+        if (!animate || !PocketMotion.Enabled || width <= 0)
         {
             if (_slideTransform is not null)
             {
                 _slideTransform.X = 0;
             }
 
+            if (_scaleTransform is not null)
+            {
+                _scaleTransform.ScaleX = _scaleTransform.ScaleY = 1;
+            }
+
+            host.Opacity = 1;
+            _animTimer.Stop();
             return;
         }
 
@@ -308,18 +315,22 @@ public sealed class SwipeCardsMode : IPresentationMode
             return;
         }
 
-        var progress = SwipeMotion.Ease(
-            (DateTime.Now - _animStart).TotalMilliseconds / SwipeMotion.Duration.TotalMilliseconds);
-        _slideTransform.X = _slideFrom * (1 - progress);
+        // 与 AIIsland 页切换一致：位移走 250ms Entrance，透明度走 83ms 线性淡入。
+        var elapsed = (DateTime.Now - _animStart).TotalMilliseconds;
+        var t = PocketMotion.Progress(elapsed, SwipeMotion.Duration.TotalMilliseconds);
+        var eased = SwipeMotion.Ease(t);
+        _slideTransform.X = _slideFrom * (1 - eased);
 
         if (_gradientActive && _scaleTransform is not null)
         {
-            var scale = SwipeMotion.Gradient(progress, SwipeMotion.GradientStartScale, 1.0);
+            var scale = SwipeMotion.Gradient(t, SwipeMotion.GradientStartScale, 1.0);
             _scaleTransform.ScaleX = _scaleTransform.ScaleY = scale;
-            _host.CardHost.Opacity = SwipeMotion.Gradient(progress, SwipeMotion.GradientStartOpacity, 1.0);
+            var fade = PocketMotion.Progress(elapsed, PocketMotion.FadeMs);
+            _host.CardHost.Opacity = SwipeMotion.GradientStartOpacity
+                + (1 - SwipeMotion.GradientStartOpacity) * fade;
         }
 
-        if (progress >= 1)
+        if (t >= 1)
         {
             _slideTransform.X = 0;
             if (_scaleTransform is not null)

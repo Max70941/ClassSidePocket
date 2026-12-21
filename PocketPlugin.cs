@@ -62,6 +62,23 @@ public class PocketPlugin : PluginBase
     /// </summary>
     public event EventHandler? WindowBoundsChanged;
 
+    internal event Action? SettingsLayoutChanged;
+    internal event Action? TimetableEnabledChanged;
+
+    internal void SetTimetableEnabled(bool enabled)
+    {
+        if (Settings.Features.Timetable == enabled) return;
+        Settings.Features.Timetable = enabled;
+        TimetableEnabledChanged?.Invoke();
+    }
+
+    internal void ToggleSettingsLayout()
+    {
+        Settings.UseClassicSettings = !Settings.UseClassicSettings;
+        SaveSettings();
+        SettingsLayoutChanged?.Invoke();
+    }
+
     /// <summary>
     /// 主窗口可见性变化时触发（UI 线程，0.10.6-dev 托盘状态修复配套）。
     /// 托盘菜单的「显示 / 隐藏」状态靠它实时跟上——窗口的隐藏路径不止托盘一条

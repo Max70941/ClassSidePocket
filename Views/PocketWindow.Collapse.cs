@@ -36,7 +36,11 @@ public partial class PocketWindow
     /// <summary>收起后小方块的边长（DIP），可在设置里改。</summary>
     private double CollapsedSize => Math.Clamp(_plugin.Settings.CollapsedSize, 36, 160);
 
-    private void Collapse_OnClick(object? sender, RoutedEventArgs e) => SetCollapsed(true, true);
+    private void Collapse_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (Sidebar) SlideSidebar(false);
+        else SetCollapsed(true, true);
+    }
 
     private void Collapsed_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -147,7 +151,7 @@ public partial class PocketWindow
     private void DragHandle_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         var point = e.GetCurrentPoint(this);
-        if (_collapsed || !point.Properties.IsLeftButtonPressed)
+        if (Sidebar || _collapsed || !point.Properties.IsLeftButtonPressed)
         {
             return; // 右键放行冒泡给 TitleBar_OnPointerPressed（开模式下拉框）
         }
@@ -377,7 +381,8 @@ public partial class PocketWindow
             PlayCardTransition();
         }
 
-        if (save)
+        if (save && Multi) SaveBounds();
+        else if (save)
         {
             var settings = _plugin.Settings;
             settings.IsCollapsed = collapsed;
@@ -436,6 +441,8 @@ public partial class PocketWindow
     /// </summary>
     public void ApplyCollapsedSizeImpl()
     {
+        if (Sidebar) return;
+        foreach (var child in _companions.Values) child.ApplyCollapsedSizeImpl();
         if (!_collapsed)
         {
             ApplyCollapsedVisual();

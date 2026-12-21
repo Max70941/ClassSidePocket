@@ -25,7 +25,7 @@ namespace ClassSidePocket.Views;
 
 /// <summary>
 /// ClassSidePocket 主窗口：无边框、可拖动、可调整大小的桌面卡片面板。
-/// 卡片内容由呈现模式填充（normal / swipe 已实装，其余 key 由防御逻辑回落 normal）。
+/// 卡片内容由呈现模式填充（普通、卡包、独立窗口和侧边栏）。
 /// 0.10.9-dev：实现 <see cref="IDockController"/>——上课收边（Dock.cs），由显示策略服务驱动。
 /// </summary>
 public partial class PocketWindow : Window, IShellSurface, IPresentationHost, IDockController
@@ -68,9 +68,14 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// <summary>收起态小图标的手动拖动手势状态机（Pointer 三件套的纯逻辑部分）。</summary>
     private readonly CollapsedDragGesture _drag = new();
 
-    public PocketWindow(PocketPlugin plugin)
+    public PocketWindow(PocketPlugin plugin) : this(plugin, null, 0) { }
+
+    private PocketWindow(PocketPlugin plugin, ICard? single, int slot)
     {
         _plugin = plugin;
+        _single = single;
+        _slot = slot;
+        if (single != null) ShowActivated = false;
 
         // 0.11.0.0-dev.1：卡片菜单要按 AIIsland 版本决定 PockAi 是否出现。
         // 启动检测被用户关掉时这里补一次只读探测（不改 AIIsland 任何东西）。
@@ -113,35 +118,36 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             () => _plugin.Settings, () => this,
             onShown: ApplyWindowLayer,        // 显示后当场校正层级：置底不再闪现在课件前面（0.10.3-dev）
             // 拖动 / 弹层进行中不执行上课隐藏，拖完（或关掉弹层）由轮询补上
-            isBusy: () => _drag.IsDragging || sheets.IsOpen,
+            isBusy: () => LayoutBusy,
             dock: this);
         _layer = new LayerService(() => _plugin.Settings, () => this);
         _position = new PositionStore(() => _plugin.Settings, () => this,
             () => _plugin.SaveSettings(), _bus);
 
-        CardContext MakeContext() => new()
+        PocketWindow OwnerFor(string id) => _companions.GetValueOrDefault(id) ?? this;
+        CardContext MakeContext(string id) => _contexts[id] = new()
         {
             Plugin = _plugin,
             Bus = _bus,
             Sheets = sheets,
             DisplayPolicy = _displayPolicy,
-            SetStatus = SetStatus,
-            GetStatus = () => StatusText.Text ?? "",
+            SetStatus = text => OwnerFor(id).SetStatus(text),
+            GetStatus = () => OwnerFor(id).StatusText.Text ?? "",
             GetBrush = GetBrush,
             GetFontSize = GetFontSize,
-            RequestCardScale = RequestCardScale
+            RequestCardScale = (card, expand) => OwnerFor(id).RequestCardScale(card, expand)
         };
 
         // 每张卡片一个上下文实例（当前字段都是静态读设置，共享也安全；留独立构造给未来多实例）
-        ICard[] cards =
+        ICard[] cards = single != null ? new[] { single } : new ICard[]
         {
-            new TimeCard(MakeContext()),
-            new ShortcutsCard(MakeContext()),
-            new PanelCard(MakeContext()),
-            new AiCard(MakeContext()),
-            new PockAiCard(MakeContext()),
-            new NoticesCard(MakeContext()),
-            new TimetableCard(MakeContext())
+            new TimeCard(MakeContext("time")),
+            new ShortcutsCard(MakeContext("shortcuts")),
+            new PanelCard(MakeContext("panel")),
+            new AiCard(MakeContext("ai")),
+            new PockAiCard(MakeContext("pockai")),
+            new NoticesCard(MakeContext("notices")),
+            new TimetableCard(MakeContext("timetable"))
         };
         _registry = new CardRegistry(cards);
         foreach (var card in cards)
@@ -175,13 +181,20 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         {
             if (e.Property == Visual.IsVisibleProperty)
             {
-                _plugin.NotifyMainWindowVisibilityChanged();
+                if (_single == null)
+                {
+                    SyncCompanionVisibility();
+                    _plugin.NotifyMainWindowVisibilityChanged();
+                }
             }
         };
 
         // OnLoaded 里设置的位置在某些情况下会被窗口管理器覆盖（表现为重启后跳到左上角），
         // 窗口真正打开后再补一次，双保险
-        Opened += (_, _) => Dispatcher.UIThread.Post(_position.EnsureRestoredPosition, DispatcherPriority.Loaded);
+        Opened += (_, _) => Dispatcher.UIThread.Post(() =>
+        {
+            if (_ready && !SpecialLayout) _position.EnsureRestoredPosition();
+        }, DispatcherPriority.Loaded);
         Resized += OnResized;
         PositionChanged += OnPositionChanged;
         _settleTimer.Tick += OnSettleTimerTick;
@@ -203,12 +216,14 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         InitTicker();
 
         // 0.11.0.0-dev.1：AIIsland 状态变化（重新读取 / 装好新版）时刷新卡片菜单显隐
-        AiIslandBridge.Changed += OnAiIslandChanged;
+        if (_single == null) AiIslandBridge.Changed += OnAiIslandChanged;
     }
 
     private void OnAiIslandChanged()
         => Dispatcher.UIThread.Post(() =>
         {
+            if (!_ready) return;
+            if (Multi) SyncCompanions();
             if (_presentationMode is NormalStackMode normal)
             {
                 normal.RefreshCards();
@@ -317,33 +332,41 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     private readonly TranslateTransform _cardOffset = new();
 
     // 只让新内容向上浮入，不复制旧卡片（旧卡可能含有已加锁的聊天内容）。
-    // 复用一个计时器，连续切换时从最后一次选择重新计算。
+    // 与 AIIsland 页面进入一致：位移走 250ms Entrance、透明度走 83ms 淡入。
     private void PlayCardTransition()
     {
+        if (!PocketMotion.Enabled)
+        {
+            ResetCardTransition();
+            return;
+        }
+
         _transitionClock.Restart();
         CardMotionLayer.RenderTransform = _cardOffset;
-        AnimateCardTransition();
+        ApplyCardTransitionFrame(0);
         _transitionTimer.Start();
     }
 
     private void AnimateCardTransition()
     {
         var elapsed = _transitionClock.Elapsed.TotalMilliseconds;
-        if (elapsed >= 200)
+        if (!PocketMotion.Enabled || elapsed >= PocketMotion.NormalMs)
         {
             ResetCardTransition();
             return;
         }
 
-        ApplyCardTransitionFrame(elapsed / 200);
+        ApplyCardTransitionFrame(elapsed / PocketMotion.NormalMs);
     }
 
     private void ApplyCardTransitionFrame(double fraction)
     {
-        var progress = SwipeMotion.Ease(fraction);
-        _cardOffset.Y = 16 * (1 - progress);
-        CardMotionLayer.Opacity = 0.15 + 0.85 * progress;
-        TitleLeftHost.Opacity = 0.55 + 0.45 * progress;
+        var t = Math.Clamp(fraction, 0, 1);
+        var progress = PocketMotion.Entrance.Ease(t);
+        var fade = PocketMotion.Progress(t * PocketMotion.NormalMs, PocketMotion.FadeMs);
+        _cardOffset.Y = PocketMotion.Rise * (1 - progress);
+        CardMotionLayer.Opacity = fade;
+        TitleLeftHost.Opacity = 0.55 + 0.45 * fade;
     }
 
     private void ResetCardTransition()
@@ -360,10 +383,11 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     protected override void OnLoaded(RoutedEventArgs e)
     {
         base.OnLoaded(e);
+        if (_ready) return;
 
         // 先还原收起状态与尺寸，再套用外观（背景图层要根据收起状态决定显不显示）
-        _collapsed = _plugin.Settings.IsCollapsed;
-        _position.Restore(_collapsed, CollapsedSize);
+        _collapsed = !SpecialLayout && _plugin.Settings.IsCollapsed;
+        if (_single == null) _position.Restore(_collapsed, CollapsedSize);
         RestoreExpandedBounds();
         ApplyAppearance();
         ApplyCollapsedVisual();
@@ -372,14 +396,14 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         PlayShowFade();
 
         // 启动位置周期校正（0.10.4-dev，ATI 思路）：前几秒 WM/宿主可能多次覆盖启动位置
-        _position.BeginStartupCorrection();
+        if (!SpecialLayout) _position.BeginStartupCorrection();
 
         _ready = true;
         if (Application.Current?.PlatformSettings is { } platform)
             platform.ColorValuesChanged += OnPlatformColorsChanged;
 
         AttachPresentationMode();
-        _displayPolicy.Start();
+        if (_single == null) _displayPolicy.Start();
 
         _clockTimer.Start();
         _animationTimer.Start();
@@ -389,12 +413,13 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         Tick();
     }
 
-    // 显示渐显（0.10.5-dev）：透明度 0 → 1，约 0.4s；设置里可关。
+    // 显示淡入：透明度 0 → 1，使用 AIIsland 的 83ms 淡入档；设置里可关。
     // Avalonia 11 没有 IsVisibleChanged 事件，重新显示由 PocketPlugin.ShowPocket 显式触发。
     public void PlayShowFade()
     {
-        if (!_plugin.Settings.EnableShowAnimation)
+        if (!_plugin.Settings.EnableShowAnimation || !PocketMotion.Enabled)
         {
+            _showFadeTimer?.Stop();
             Opacity = 1;
             return;
         }
@@ -410,9 +435,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
                     return;
                 }
 
-                // SwipeMotion.Ease 同款缓动曲线，保持插件动画手感一致
-                var progress = SwipeMotion.Ease(
-                    (DateTime.Now - _showFadeStart).TotalMilliseconds / ShowFadeDuration.TotalMilliseconds);
+                var elapsed = (DateTime.Now - _showFadeStart).TotalMilliseconds;
+                var progress = PocketMotion.Progress(elapsed, PocketMotion.FadeMs);
                 Opacity = progress;
                 if (progress >= 1)
                 {
@@ -426,7 +450,6 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         _showFadeTimer.Start();
     }
 
-    private static readonly TimeSpan ShowFadeDuration = TimeSpan.FromMilliseconds(400);
     private DispatcherTimer? _showFadeTimer;
     private DateTime _showFadeStart;
 
@@ -434,6 +457,9 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     {
         if (Application.Current?.PlatformSettings is { } platform)
             platform.ColorValuesChanged -= OnPlatformColorsChanged;
+        _position.StopStartupCorrection();
+        _showFadeTimer?.Stop();
+        _scaleAnimVersion++;
         Sheets.Reset();
         ResetCardTransition();
         _clockTimer.Stop();
@@ -460,15 +486,18 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
 
         AiIslandBridge.Changed -= OnAiIslandChanged;
 
+        if (_ready) _position.ArmAfterWarmup();
+        SaveBounds();
+        _ready = false;
+        CloseCompanions();
+        StopSidebar();
         _presentationMode?.Detach();
-        foreach (var card in _registry.Cards)
+        if (_single == null)
         {
-            card.OnShutdown();
+            foreach (var card in _registry.Cards) card.OnShutdown();
         }
 
-        // 关窗落盘不受稳定期限制（哪怕刚打开就关，也要把当前位置留下）
-        _position.ArmAfterWarmup();
-        SaveBounds();
+
         base.OnClosed(e);
     }
 
@@ -483,6 +512,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             _layer.Reassert();
         }
 
+        if (Sidebar && _sidebarArea != _position.GetWorkingArea()) LayoutSidebar();
         CurrentCard()?.OnTick();
     }
 
@@ -493,15 +523,15 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
 
     /// <summary>
     /// 按 Settings.PresentationModeKey 挂载呈现模式。
-    /// 未实现的模式（swipe / multi）回落到普通卡片选择，绝不抛异常炸掉窗口。
     /// </summary>
     private void AttachPresentationMode()
     {
-        var key = _plugin.Settings.PresentationModeKey;
+        var key = _single == null ? _plugin.Settings.PresentationModeKey : "multi";
         IPresentationMode mode = key switch
         {
             "swipe" => new SwipeCardsMode(this, _registry),
-            "multi" => new MultiWindowMode(),
+            "multi" => new MultiWindowMode(this, _single ?? EnabledCards()[0]),
+            "sidebar" => new NormalStackMode(this, _registry, sidebar: true),
             _ => new NormalStackMode(this, _registry)
         };
 
@@ -514,7 +544,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         }
 
         _presentationMode = mode;
+        if (Multi) RestoreCardPlacement(mode.CurrentCardId!);
         mode.Attach();
+        if (Multi) SyncCompanions();
+        if (Sidebar) StartSidebar();
+        if (_cardMap.TryGetValue("pockai", out var ai) && ai is PockAiCard pock)
+            pock.FindControl<Button>("ExpandButton")!.IsVisible = !Sidebar;
     }
 
     /// <summary>
@@ -522,17 +557,39 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// </summary>
     public void ApplyPresentationMode()
     {
+        if (!_ready || _single != null) return;
         if (_presentationMode is { } current && current.Key == _plugin.Settings.PresentationModeKey)
         {
             return;
         }
 
+        Undock(instant: true);
+        // 在旧布局上释放待保存的坐标，避免启动期的延迟保存覆盖独立窗口或侧边栏尺寸。
+        _position.ArmAfterWarmup();
+        SaveBounds();
+        _settleTimer.Stop();
+        _position.StopStartupCorrection();
+        Sheets.Reset();
+        CloseCompanions();
+        StopSidebar();
+        RescaleOff();
+        _scaleAnimVersion++;
+        _springAnimating = false;
+        CardHost.Opacity = 1;
         ResetCardTransition();
         _shownCardId = null;
         _presentationMode?.Detach();
         CardHost.Content = null;
         _presentationMode = null;
-
+        _compactActive = _timetableSizeActive = false;
+        _collapsed = !SpecialLayout && _plugin.Settings.IsCollapsed;
+        MinWidth = 240;
+        MinHeight = 260;
+        TitleBarGrid.Height = 44;
+        _position.Restore(_collapsed, CollapsedSize);
+        RestoreExpandedBounds();
+        ToolTip.SetTip(CollapsedRoot, "双击展开");
+        ApplyCollapsedVisual();
         AttachPresentationMode();
         UpdateTickerVisibility();
         UpdateAnimationTimerState();
@@ -551,6 +608,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// </param>
     public void ApplySizeForCurrentMode(bool force = false)
     {
+        if (Sidebar) { if (force) LayoutSidebar(); return; }
+        if (Multi) return;
         var card = CurrentCard();
         if (_collapsed || !_ready || card is null)
         {
@@ -624,6 +683,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     #region PockAi 放大（0.11.0.0-dev.1）
 
     /// <summary>当前卡片是否处于放大态（临时，不写设置）。</summary>
+    private Size _scaleBase;
     private bool _cardScaled;
 
     /// <summary>尺寸弹簧动画进行中（期间不落盘、不重算尺寸）。</summary>
@@ -638,7 +698,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// </summary>
     private bool RequestCardScale(ICard card, bool scale)
     {
-        if (_collapsed || !_ready || !ReferenceEquals(CurrentCard(), card))
+        if (Sidebar || _collapsed || !_ready || !ReferenceEquals(CurrentCard(), card))
         {
             return false;
         }
@@ -662,8 +722,9 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         var version = ++_scaleAnimVersion;
         var settings = _plugin.Settings;
 
-        var baseWidth = Math.Clamp(settings.Width, 240, 1200);
-        var baseHeight = Math.Clamp(settings.Height, 260, 1600);
+        if (expand) _scaleBase = new Size(Width, Height);
+        var baseWidth = _scaleBase.Width;
+        var baseHeight = _scaleBase.Height;
         var scale = Math.Clamp(settings.Ai.PockAi.ExpandScale, 1.2, 2.5);
 
         var targetWidth = expand ? baseWidth * scale : baseWidth;
@@ -721,6 +782,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// </summary>
     private Task FadeCardHostAsync(double target, TimeSpan duration)
     {
+        if (!PocketMotion.Enabled || duration <= TimeSpan.Zero)
+        {
+            CardHost.Opacity = target;
+            return Task.CompletedTask;
+        }
+
         var completion = new TaskCompletionSource();
         var version = _scaleAnimVersion;
         var start = CardHost.Opacity;
@@ -758,6 +825,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         double toWidth, double toHeight,
         int version)
     {
+        if (!PocketMotion.Enabled)
+        {
+            _position.ApplySizeKeepingRightEdge(toWidth, toHeight);
+            return Task.CompletedTask;
+        }
+
         var completion = new TaskCompletionSource();
         var stopwatch = Stopwatch.StartNew();
 
@@ -771,8 +844,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
                 return;
             }
 
-            var progress = Math.Clamp(
-                stopwatch.Elapsed.TotalMilliseconds / SpringMotion.Duration.TotalMilliseconds, 0, 1);
+            var progress = PocketMotion.Progress(
+                stopwatch.Elapsed.TotalMilliseconds, SpringMotion.Duration.TotalMilliseconds);
             var eased = SpringMotion.Ease(progress);
 
             var width = fromWidth + (toWidth - fromWidth) * eased;
@@ -822,17 +895,21 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// <summary>
     /// 按设置套用窗口层级：普通 / 置顶 / 置底。
     /// </summary>
-    public void ApplyWindowLayer() => _layer.Apply();
+    public void ApplyWindowLayer()
+    {
+        _layer.Apply();
+        foreach (var window in _companions.Values) window.ApplyWindowLayer();
+    }
 
     #endregion
 
     #region 窗口位置与大小
 
     /// <summary>设置页改了 X / Y 之后，把窗口挪过去。</summary>
-    public void ApplyPositionFromSettings() => _position.ApplyFromSettings();
+    public void ApplyPositionFromSettings() { if (!SpecialLayout) _position.ApplyFromSettings(); }
 
     /// <summary>设置页改了位置模式 / 磁吸坐标后立即套用。</summary>
-    public void ApplyPositionMode() => _position.ApplyPositionFromSettings();
+    public void ApplyPositionMode() { if (!SpecialLayout) _position.ApplyPositionFromSettings(); }
 
     private void OnPositionChanged(object? sender, PixelPointEventArgs e)
     {
@@ -840,7 +917,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         // （正常态标题栏不可拖，一旦出屏就再也拉不回来——「卡在右边」的来源）。
         // 收起态有自己的拖动钳制（允许半露 40px），这里不管；拖动期也不管（0.10.1 抑制）。
         // EnsureOnScreen 内部 SetPosition 会再触发本事件，第二次已在界内 no-op，无死循环。
-        if (_ready && !_collapsed && !_drag.IsDragging && !_position.IsSnapping && !_springAnimating)
+        if (_ready && !Sidebar && !_collapsed && !_drag.IsDragging && !_position.IsSnapping && !_springAnimating)
         {
             _position.EnsureOnScreen(fullyVisible: true);
         }
@@ -855,7 +932,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         // 拖动中不启动归位计时器：拖一半慢下来 250ms 就会把窗口吸到右缘，
         // 继续拖又跳回（0.10.1 修「停一下就跳」）；松手 SaveBounds 统一收尾
         // 0.11.0.0-dev.1：PockAi 放大是临时态，动画中 / 放大中都不落盘
-        if (!_ready || _position.IsSnapping || _drag.IsDragging || _cardScaled || _springAnimating)
+        if (Sidebar || !_ready || _position.IsSnapping || _drag.IsDragging || _cardScaled || _springAnimating)
         {
             return;
         }
@@ -877,10 +954,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     public void SaveBounds(bool force = false)
     {
         // 0.11.0.0-dev.1：放大态是临时尺寸，绝不写进配置（否则下次启动窗口变大）
-        if (_cardScaled || _springAnimating)
-        {
-            return;
-        }
+        if (_cardScaled || _springAnimating || Sidebar || !_ready) return;
+        if (Multi) { SaveCardPlacement(); return; }
 
         // 0.10.7-dev：用户明确摆位 = 启动校正退场，否则前 5 秒内拖完会被校正弹回存档点
         if (force)
@@ -927,7 +1002,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// </summary>
     private void TitleBar_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
-        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
+        if (!Multi && e.GetCurrentPoint(this).Properties.IsRightButtonPressed)
         {
             ModeCombo.IsDropDownOpen = true;
             e.Handled = true;
@@ -953,6 +1028,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             _ => WindowEdge.SouthEast
         };
 
+        if (Sidebar || _collapsed || _cardScaled || _springAnimating) return;
         BeginResizeDrag(edge, e);
         e.Handled = true;
     }
@@ -1023,5 +1099,9 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     }
 
     /// <summary>设置页切换功能开关后刷新锁图标。</summary>
-    public void RefreshFeatureLocks() => _presentationMode?.RefreshLocks();
+    public void RefreshFeatureLocks()
+    {
+        if (Multi) SyncCompanions();
+        else _presentationMode?.RefreshLocks();
+    }
 }

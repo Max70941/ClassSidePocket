@@ -7,6 +7,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Styling;
 using Avalonia.Platform;
 using ClassSidePocket.Models;
+using ClassSidePocket.Shell.Sheet;
 using ClassSidePocket.Shell.Layer;
 using ClassSidePocket.Shell.Bridge;
 
@@ -41,6 +42,7 @@ public partial class PocketWindow
 
         // 功能开关可能刚被改过：刷新锁图标，当前卡片要是被关了就先切走
         RefreshFeatureLocks();
+        foreach (var child in _companions.Values) child.ApplyAppearance();
     }
 
     private void OnPlatformColorsChanged(object? sender, PlatformColorValues colors)
@@ -93,7 +95,35 @@ public partial class PocketWindow
         foreach (var (key, brush) in _cardBrushes)
             if (this.TryGetResource(key, ActualThemeVariant, out var resource) && resource is ISolidColorBrush solid)
                 brush.Color = solid.Color;
+
+        ApplyCardInk();
     }
+
+    // 拖动色谱时只更新文字画刷，避免重载背景图、重建亚克力或改变窗口布局。
+    internal void PreviewCardInk()
+    {
+        ApplyCardInk();
+        foreach (var child in _companions.Values) child.ApplyCardInk();
+    }
+
+    private void ApplyCardInk()
+    {
+        // 仅覆盖卡片区域。弹层、错误信息及强调色上的文字保留主题对比度。
+        var custom = TypographySettings.TryFontColor(_plugin.Settings.Typography.FontColor, out var ink);
+        foreach (var key in new[] { "SidebarForegroundBrush", "SidebarSubtleBrush" })
+        {
+            if (GetBrush(key) is not SolidColorBrush brush) continue;
+            if (custom)
+                brush.Color = key == "SidebarForegroundBrush" ? ink
+                    : Color.FromArgb((byte)Math.Round(ink.A * 222d / 255), ink.R, ink.G, ink.B);
+            else if (this.TryGetResource(key, ActualThemeVariant, out var value) && value is ISolidColorBrush original)
+                brush.Color = original.Color;
+            PanelRoot.Resources[key] = brush;
+        }
+    }
+
+    IBrush IShellSurface.GetBrush(string key) =>
+        this.TryGetResource(key, ActualThemeVariant, out var value) && value is IBrush brush ? brush : GetBrush(key);
 
     private void ApplyBackdrop()
     {

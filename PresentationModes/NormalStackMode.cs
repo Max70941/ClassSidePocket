@@ -18,7 +18,7 @@ namespace ClassSidePocket.PresentationModes;
 /// </summary>
 public sealed class NormalStackMode(
     IPresentationHost host,
-    CardRegistry registry) : IPresentationMode
+    CardRegistry registry, bool sidebar = false) : IPresentationMode
 {
     private bool _syncingMode;
     private ICard? _current;
@@ -33,8 +33,8 @@ public sealed class NormalStackMode(
     private static readonly Geometry LockGlyph =
         Geometry.Parse("M8 1a3 3 0 0 1 3 3v2h1a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h1V4a3 3 0 0 1 3-3zm0 1.5A1.5 1.5 0 0 0 6.5 4v2h3V4A1.5 1.5 0 0 0 8 2.5z");
 
-    public string Key => "normal";
-    public string DisplayName => "普通卡片选择";
+    public string Key => sidebar ? "sidebar" : "normal";
+    public string DisplayName => sidebar ? "侧边栏" : "普通卡片选择";
     public bool IsAvailable => true;
     public string? CurrentCardId => _current?.Id;
 

@@ -14,6 +14,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using ClassSidePocket.Models;
 using ClassSidePocket.Oobe;
+using ClassSidePocket.PresentationModes;
 
 namespace ClassSidePocket.Views;
 
@@ -39,8 +40,9 @@ public partial class OobeWindow : Window
     };
 
     private readonly PocketPlugin _plugin;
+    private readonly PageMotion _pageMotion = new();
     private readonly DispatcherTimer _helloTimer = new() { Interval = TimeSpan.FromMilliseconds(750) };
-    private readonly DispatcherTimer _helloFadeTimer = new() { Interval = TimeSpan.FromMilliseconds(320) };
+    private readonly DispatcherTimer _helloFadeTimer = new() { Interval = TimeSpan.FromMilliseconds(PocketMotion.FadeMs) };
     private readonly DispatcherTimer _navTimer = new() { Interval = TimeSpan.FromMilliseconds(500) };
 
     private int _helloIndex = -1;
@@ -59,7 +61,11 @@ public partial class OobeWindow : Window
         Shell.Layer.OskShiftGuard.Attach(this);
 
         WelcomePage.PointerPressed += WelcomeSkip_OnPointerPressed;
-        Closed += (_, _) => _plugin.CompleteOobe();
+        Closed += (_, _) =>
+        {
+            _pageMotion.Finish();
+            _plugin.CompleteOobe();
+        };
 
         StartHello();
     }
@@ -151,13 +157,20 @@ public partial class OobeWindow : Window
 
     // ---------- 页面切换 ----------
 
-    private void ShowStep(Step step)
+    private void ShowStep(Step step, int direction = 0)
     {
         _step = step;
         SetPage(WelcomePage, step == Step.Welcome);
         SetPage(ProfilePage, step == Step.Profile);
         SetPage(AiPage, step == Step.Ai);
         SetPage(SummaryPage, step == Step.Summary);
+        _pageMotion.Enter(step switch
+        {
+            Step.Welcome => WelcomePage,
+            Step.Profile => ProfilePage,
+            Step.Ai => AiPage,
+            _ => SummaryPage
+        }, direction);
 
         BackButton.IsVisible = step != Step.Welcome;
         switch (step)
@@ -185,7 +198,6 @@ public partial class OobeWindow : Window
     private static void SetPage(Control page, bool visible)
     {
         page.IsVisible = visible;
-        page.Opacity = visible ? 1 : 0; // page 样式初始 Opacity=0，显示时过渡淡入
     }
 
     private void Next_OnClick(object? sender, RoutedEventArgs e)
@@ -193,17 +205,17 @@ public partial class OobeWindow : Window
         switch (_step)
         {
             case Step.Welcome:
-                ShowStep(Step.Profile);
+                ShowStep(Step.Profile, 1);
                 break;
             case Step.Profile:
                 _profile = ProfileLight.IsChecked == true
                     ? OobeProfile.Light
                     : ProfileFull.IsChecked == true ? OobeProfile.Full : OobeProfile.Standard;
-                ShowStep(_profile == OobeProfile.Full ? Step.Ai : Step.Summary);
+                ShowStep(_profile == OobeProfile.Full ? Step.Ai : Step.Summary, 1);
                 break;
             case Step.Ai:
                 // 没配置也没导入 = 「先逛逛」，AI 卡开着但用未配置提示兜底
-                ShowStep(Step.Summary);
+                ShowStep(Step.Summary, 1);
                 break;
             default:
                 OobeProfiles.Apply(_profile, _plugin.Settings);
@@ -218,13 +230,13 @@ public partial class OobeWindow : Window
         switch (_step)
         {
             case Step.Profile:
-                ShowStep(Step.Welcome);
+                ShowStep(Step.Welcome, -1);
                 break;
             case Step.Ai:
-                ShowStep(Step.Profile);
+                ShowStep(Step.Profile, -1);
                 break;
             case Step.Summary:
-                ShowStep(_profile == OobeProfile.Full ? Step.Ai : Step.Profile);
+                ShowStep(_profile == OobeProfile.Full ? Step.Ai : Step.Profile, -1);
                 break;
         }
     }
@@ -242,7 +254,7 @@ public partial class OobeWindow : Window
     private void AiSkip_OnClick(object? sender, RoutedEventArgs e)
     {
         ShowStatus("好的，AI 卡先保持未配置状态，随时可以在设置里补。");
-        ShowStep(Step.Summary);
+        ShowStep(Step.Summary, 1);
     }
 
     private async void AiImport_OnClick(object? sender, RoutedEventArgs e)
@@ -309,7 +321,7 @@ public partial class OobeWindow : Window
 
         _aiConfigured = true;
         _plugin.SaveSettings();
-        ShowStep(Step.Summary);
+        ShowStep(Step.Summary, 1);
     }
 
     private void ShowStatus(string text)

@@ -69,7 +69,7 @@ public static class AiService
                 throw new InvalidOperationException("没有可发送的提问内容。");
             }
 
-            var answer = await AiIslandBridge.ChatAsync(system, user, cancellationToken);
+            var answer = await AiIslandBridge.ChatAsync(system, user, cancellationToken, config.AllowWebSearch);
             var estimated = EstimateTokens(system) + EstimateTokens(user) + EstimateTokens(answer);
             return new AiReply(answer, estimated);
         }
@@ -165,7 +165,7 @@ public static class AiService
             var streamed = await AiIslandBridge.TryChatStreamAsync(
                 system, user,
                 (content, reasoning, status) => onProgress(new AiStreamProgress(content, reasoning, status)),
-                cancellationToken);
+                cancellationToken, search: config.AllowWebSearch, effort: config.PockAi.ChatEffort);
 
             if (streamed is not null)
             {
@@ -173,7 +173,7 @@ public static class AiService
             }
 
             // 2.0.0.0 正式版没有 ChatStreamAsync：退回基础问答
-            var answer = await AiIslandBridge.ChatAsync(system, user, cancellationToken);
+            var answer = await AiIslandBridge.ChatAsync(system, user, cancellationToken, config.AllowWebSearch, config.PockAi.ChatEffort);
             onProgress(new AiStreamProgress(answer, ""));
             return new AiReply(answer,
                 EstimateTokens(system) + EstimateTokens(user) + EstimateTokens(answer));
@@ -305,14 +305,21 @@ public static class AiService
         string userMessage,
         byte[] imageData,
         string? imageMimeType,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        Action<AiStreamProgress>? onProgress = null)
     {
         var mime = string.IsNullOrWhiteSpace(imageMimeType) ? "image/png" : imageMimeType;
 
         if (config.EffectiveBackend == AiBackend.AiIslandApi)
         {
+            if (onProgress != null)
+            {
+                var live = await AiIslandBridge.TryChatStreamAsync(systemPrompt, userMessage,
+                    (text, thought, status) => onProgress(new(text, thought, status)), cancellationToken, imageData, mime, config.AllowWebSearch, config.PockAi.ChatEffort);
+                if (live != null) return live;
+            }
             var streamed = await AiIslandBridge.TryChatWithImageAsync(
-                systemPrompt, userMessage, imageData, mime, cancellationToken);
+                systemPrompt, userMessage, imageData, mime, cancellationToken, config.AllowWebSearch, config.PockAi.ChatEffort);
             if (streamed is null)
             {
                 throw new InvalidOperationException(

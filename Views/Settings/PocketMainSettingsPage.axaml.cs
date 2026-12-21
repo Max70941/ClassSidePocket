@@ -15,6 +15,7 @@ using ClassIsland.Core.Abstractions.Controls;
 using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Enums.SettingsWindow;
 using ClassSidePocket.Models;
+using ClassSidePocket.PresentationModes;
 using ClassSidePocket.Services.Settings;
 
 namespace ClassSidePocket.Views.Settings;
@@ -36,6 +37,51 @@ public partial class PocketMainSettingsPage : SettingsPageBase
     public PocketMainSettingsPage()
     {
         InitializeComponent();
+        SettingsLayout.Connect(this, LayoutToggle, FeatureTimetableCheck);
+        void RefreshSummary(object? sender, EventArgs e)
+        {
+            if (Settings is { } settings) UpdateSummaries(settings);
+        }
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (PocketPlugin.Current is { } plugin) plugin.WindowBoundsChanged += RefreshSummary;
+            RefreshSummary(null, EventArgs.Empty);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            if (PocketPlugin.Current is { } plugin) plugin.WindowBoundsChanged -= RefreshSummary;
+        };
+        FeatureTimetableCheck.IsCheckedChanged += (_, _) => RefreshSummary(null, EventArgs.Empty);
+        ModeChoices.SizeChanged += (_, e) => ModeChoices.Columns = e.NewSize.Width switch
+        {
+            < 250 => 1, < 535 => 2, _ => 4
+        };
+        InkPicker.AttachedToVisualTree += (_, _) =>
+        {
+            // ClassIsland 已提供原生模板。仅在缺少模板的普通 Avalonia 主题中局部加载。
+            if (!InkPicker.TryFindResource(typeof(ColorPicker), ActualThemeVariant, out _))
+                InkPicker.Styles.Add(new Avalonia.Markup.Xaml.Styling.StyleInclude(new Uri("avares://ClassSidePocket/"))
+                {
+                    Source = new Uri("avares://Avalonia.Controls.ColorPicker/Themes/Fluent/Fluent.xaml")
+                });
+        };
+        InkPicker.ColorChanged += (_, e) =>
+        {
+            if (_loading || _syncingInk || PocketPlugin.Current is not { } plugin) return;
+            var hex = TypographySettings.FormatFontColor(e.NewColor);
+            plugin.Settings.Typography.FontColor = hex;
+            InkHint.Text = hex;
+            ResetInkButton.IsEnabled = true;
+            plugin.MainWindow?.PreviewCardInk();
+            _inkSave.Stop();
+            _inkSave.Start();
+        };
+        _inkSave.Tick += (_, _) => FlushInk();
+        DetachedFromVisualTree += (_, _) => FlushInk();
+        ActualThemeVariantChanged += (_, _) =>
+        {
+            if (Settings is { Typography.FontColor: "" } settings) ShowInk(settings.Typography);
+        };
         BuildFontList();
         WireSliders();
         InitModePreview();
@@ -111,8 +157,6 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         var appearance = settings.Appearance;
         var typography = settings.Typography;
 
-        // 呈现模式（0.10.3-dev）：radio 卡片同步；multi / sidebar 不会出现在持久化 key 里
-        // （Migrator 消毒 + UI 上 multi 只演示、sidebar 禁用），见下方「呈现模式」region
         _syncingMode = true;
         try
         {
@@ -128,6 +172,8 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             : "normal";
         _slotCurrent = (Rect[])ModeLayouts[_shownMode].Clone();
 
+        SidebarWidthSlider.Value = settings.SidebarWidth;
+        UpdateModeFields(settings.PresentationModeKey);
         ThemeCombo.SelectedIndex = (int)appearance.Theme;
         AcrylicCheck.IsChecked = appearance.UseAcrylic;
         BlurSlider.Value = appearance.BlurAmount;
@@ -150,17 +196,83 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             : FontFamilyCombo.Items.OfType<string>().FirstOrDefault(
                 x => string.Equals(x, typography.FontFamily, StringComparison.CurrentCultureIgnoreCase));
 
-        FontFamilyCombo.SelectedItem = fontName ?? FollowHostFont;
+        if (fontName is null)
+        {
+            // 缺少原字体时保留配置，避免改动其它选项时重置字体。
+            fontName = typography.FontFamily;
+            FontFamilyCombo.Items.Add(fontName);
+        }
+        ShowInk(typography);
+        FontFamilyCombo.SelectedItem = fontName;
         FontSizeSlider.Value = typography.FontSize;
 
         BlurValueText.Text = $"{BlurSlider.Value:0}%";
         OpacityValueText.Text = $"{OpacitySlider.Value:0}%";
         FontSizeValueText.Text = $"{FontSizeSlider.Value:0}";
+        UpdateSummaries(settings);
+    }
+
+    private void UpdateSummaries(PocketSettings settings)
+    {
+        var enabled = new[] { FeatureClockCheck, FeatureShortcutsCheck, FeaturePanelCheck,
+            FeatureAiCheck, FeatureNoticesCheck, FeatureTimetableCheck }.Count(c => c.IsChecked == true);
+        FeaturesSection.Summary = $"已开启 {enabled} / 6";
+        var family = string.IsNullOrWhiteSpace(settings.Typography.FontFamily) ? FollowHostFont : settings.Typography.FontFamily;
+        TypographySection.Summary = $"{family} · {settings.Typography.FontSize:0}";
+        AppearanceSection.Summary = (ThemeCombo.SelectedItem as ComboBoxItem)?.Content?.ToString()?.Split('（')[0] ?? "";
+        WindowSection.Summary = $"{settings.Width:0} × {settings.Height:0}";
+        ExperimentalSection.Summary = "开发中";
     }
 
     #endregion
 
     #region 即时应用
+
+    private bool _syncingInk;
+    private readonly DispatcherTimer _inkSave = new() { Interval = TimeSpan.FromMilliseconds(250) };
+
+    private void FlushInk()
+    {
+        if (!_inkSave.IsEnabled) return;
+        _inkSave.Stop();
+        PocketPlugin.Current?.SaveSettings();
+        SaveStatusText.Text = "已自动保存";
+    }
+
+    private void ResetInk(object? sender, RoutedEventArgs e)
+    {
+        if (PocketPlugin.Current is not { } plugin) return;
+        _inkSave.Stop();
+        plugin.Settings.Typography.FontColor = "";
+        plugin.MainWindow?.PreviewCardInk();
+        ShowInk(plugin.Settings.Typography);
+        plugin.SaveSettings();
+        SaveStatusText.Text = "已恢复主题配色";
+    }
+
+    private void RefreshThemeInk()
+    {
+        // 窗口的 ApplyAppearance 在 UI 队列中执行，等它切换完画刷后再同步色块。
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (Settings is { Typography.FontColor: "" } settings) ShowInk(settings.Typography);
+        });
+    }
+
+    private void ShowInk(TypographySettings typography)
+    {
+        var custom = TypographySettings.TryFontColor(typography.FontColor, out var color);
+        if (!custom)
+        {
+            var brush = PocketPlugin.Current?.MainWindow?.GetBrush("SidebarForegroundBrush") as ISolidColorBrush;
+            color = brush?.Color ?? (ActualThemeVariant == Avalonia.Styling.ThemeVariant.Dark ? Colors.White : Colors.Black);
+        }
+        _syncingInk = true;
+        try { InkPicker.Color = color; }
+        finally { _syncingInk = false; }
+        InkHint.Text = custom ? TypographySettings.FormatFontColor(color) : "自动配色";
+        ResetInkButton.IsEnabled = custom;
+    }
 
     private void ApplyLive()
     {
@@ -181,24 +293,32 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         appearance.BackgroundImagePath = BackgroundPathBox.Text?.Trim() ?? "";
         appearance.HighDpiProfile = HighDpiCheck.IsChecked == true;
         settings.SwipeLayeredGradient = SwipeLayeredGradientCheck.IsChecked == true;
-        settings.TrayIconEnabled = TrayIconEnabledCheck.IsChecked == true;
-        plugin.ApplyTraySettings();
+        if (settings.TrayIconEnabled != (TrayIconEnabledCheck.IsChecked == true))
+        {
+            settings.TrayIconEnabled = TrayIconEnabledCheck.IsChecked == true;
+            plugin.ApplyTraySettings();
+        }
 
         settings.Features.Clock = FeatureClockCheck.IsChecked == true;
         settings.Features.Shortcuts = FeatureShortcutsCheck.IsChecked == true;
         settings.Features.Panel = FeaturePanelCheck.IsChecked == true;
         settings.Features.Ai = FeatureAiCheck.IsChecked == true;
         settings.Features.Notices = FeatureNoticesCheck.IsChecked == true;
-        settings.Features.Timetable = FeatureTimetableCheck.IsChecked == true;
 
         var selectedFont = FontFamilyCombo.SelectedItem as string;
         typography.FontFamily = string.IsNullOrWhiteSpace(selectedFont) || selectedFont == FollowHostFont
             ? ""
             : selectedFont;
         typography.FontSize = FontSizeSlider.Value;
+        settings.SidebarWidth = SidebarWidthSlider.Value;
+        UpdateModeFields(settings.PresentationModeKey);
+        if (settings.PresentationModeKey == "sidebar") plugin.ApplyWindowMetrics(true);
+        _inkSave.Stop();
+        UpdateSummaries(settings);
 
         plugin.SaveSettings();
         plugin.ApplyAppearance();
+        RefreshThemeInk();
 
         SaveStatusText.Text = "已自动保存";
     }
@@ -228,7 +348,7 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         PocketPlugin.Current?.ShowOobe();
     }
 
-    #region 呈现模式（0.10.3-dev：动画幕布 + 三选一 + 侧边栏占位）
+    #region 呈现模式与动画预览
 
     // ---- 形态定义：每种模式在屏幕矩形上的槽位矩形（比例坐标 X/Y/宽/高，右侧区域） ----
     // 槽位法：normal 一个面板；swipe 主卡 + 右缘露边副卡（示意横滑翻页）；
@@ -242,16 +362,14 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         ["swipe"] = new[] { new Rect(0.545, 0.10, 0.34, 0.80), new Rect(0.905, 0.16, 0.055, 0.68), EmptySlot },
         ["multi"] = new[]
         {
-            new Rect(0.585, 0.05, 0.37, 0.42),
-            new Rect(0.560, 0.51, 0.35, 0.28),
-            new Rect(0.620, 0.81, 0.29, 0.13)
+            new Rect(0.690, 0.08, 0.26, 0.76),
+            new Rect(0.390, 0.25, 0.26, 0.60),
+            new Rect(0.090, 0.12, 0.26, 0.49)
         },
-        ["sidebar"] = new[] { new Rect(0.885, 0.02, 0.10, 0.96), EmptySlot, EmptySlot }
+        ["sidebar"] = new[] { new Rect(0.775, 0.02, 0.22, 0.90), EmptySlot, EmptySlot }
     };
 
-    private const double ModeAnimSeconds = 0.55;
-
-    // ---- 动画幕布状态 ----
+    // ---- 动画幕布状态（与 AIIsland 页面进入一致：250ms、Entrance 曲线） ----
     private readonly Rectangle _previewScreen = new();
     private readonly Rectangle _previewTaskbar = new();
     private readonly List<Rectangle> _previewSlots = new();
@@ -260,7 +378,8 @@ public partial class PocketMainSettingsPage : SettingsPageBase
     private Rect[] _slotTo = { EmptySlot, EmptySlot, EmptySlot };
     private string _shownMode = "normal";
     private double _animT = 1;
-    private readonly DispatcherTimer _animTimer = new() { Interval = TimeSpan.FromMilliseconds(33) };
+    private DateTime _animStart;
+    private readonly DispatcherTimer _animTimer = new() { Interval = TimeSpan.FromMilliseconds(16) };
 
     private void InitModePreview()
     {
@@ -312,7 +431,9 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             return;
         }
 
-        var screen = new Rect(10, 6, w - 20, h - 12);
+        var width = Math.Min(w - 12, (h - 12) * 16 / 9);
+        var height = width * 9 / 16;
+        var screen = new Rect((w - width) / 2, (h - height) / 2, width, height);
         Canvas.SetLeft(_previewScreen, screen.X);
         Canvas.SetTop(_previewScreen, screen.Y);
         _previewScreen.Width = screen.Width;
@@ -344,8 +465,9 @@ public partial class PocketMainSettingsPage : SettingsPageBase
 
     private void ModeAnimTick()
     {
-        _animT = Math.Min(1, _animT + _animTimer.Interval.TotalMilliseconds / (ModeAnimSeconds * 1000));
-        var ease = EaseOutCubic(_animT);
+        _animT = PocketMotion.Progress(
+            (DateTime.Now - _animStart).TotalMilliseconds, PocketMotion.NormalMs);
+        var ease = PocketMotion.Entrance.Ease(_animT);
         for (var i = 0; i < _slotCurrent.Length; i++)
         {
             _slotCurrent[i] = LerpSlot(_slotFrom[i], _slotTo[i], ease);
@@ -358,7 +480,7 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         }
     }
 
-    /// <summary>播放一次「从当前形态变换到目标模式」的过渡动画。</summary>
+    /// <summary>播放一次「从当前形态变换到目标模式」的过渡动画（250ms Entrance）。</summary>
     private void PlayModeAnimation(string key)
     {
         if (!ModeLayouts.TryGetValue(key, out var target))
@@ -369,8 +491,17 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         _slotFrom = (Rect[])_slotCurrent.Clone();
         _slotTo = (Rect[])target.Clone();
         _shownMode = key;
-        _animT = 0;
         _animTimer.Stop();
+        if (!PocketMotion.Enabled)
+        {
+            _animT = 1;
+            _slotCurrent = (Rect[])target.Clone();
+            LayoutModePreview();
+            return;
+        }
+
+        _animT = 0;
+        _animStart = DateTime.Now;
         _animTimer.Start();
     }
 
@@ -388,8 +519,6 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             : a.Y + (b.Y - a.Y) * t;
         return new Rect(x, y, a.Width + (b.Width - a.Width) * t, a.Height + (b.Height - a.Height) * t);
     }
-
-    private static double EaseOutCubic(double t) => 1 - Math.Pow(1 - t, 3);
 
     /// <summary>四个选项卡里的静态缩略图：小屏幕 + 该模式的形态矩形。</summary>
     private void DrawModeThumbs()
@@ -452,21 +581,31 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         }
     }
 
+    private void UpdateModeFields(string key)
+    {
+        ModeSection.Summary = key switch
+        {
+            "multi" => "窗口模式", "sidebar" => "侧边栏模式", "swipe" => "卡包模式", _ => "普通模式"
+        };
+        SidebarOptions.IsVisible = key == "sidebar";
+        SwipeOptions.IsVisible = key == "swipe";
+        SidebarWidthText.Text = SidebarWidthSlider.Value.ToString("0");
+    }
+
     private void SelectModeRadio(string key)
     {
         var radio = key switch
         {
             "swipe" => ModeSwipeRadio,
             "multi" => ModeMultiRadio,
+            "sidebar" => ModeSidebarRadio,
             _ => ModeNormalRadio
         };
         radio.IsChecked = true;
     }
 
     /// <summary>
-    /// 模式卡片选中：normal / swipe 写入配置并即时切换主窗呈现模式；
-    /// multi 尚未实装——只播放形态演示动画、不写配置，选择弹回当前实际模式；
-    /// sidebar 禁用（只留占位，不大改内核）。
+    /// 选择模式后保存并更新已打开的窗口。
     /// </summary>
     private void ModeRadio_OnChecked(object? sender, RoutedEventArgs e)
     {
@@ -487,31 +626,18 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             return;
         }
 
-        if (key is "normal" or "swipe")
+        if (!ModeLayouts.ContainsKey(key)) return;
+        settings.PresentationModeKey = key;
+        UpdateModeFields(key);
+        plugin.SaveSettings();
+        plugin.ApplyPresentationMode();
+        SaveStatusText.Text = key switch
         {
-            settings.PresentationModeKey = key;
-            plugin.SaveSettings();
-            plugin.ApplyPresentationMode(); // 主窗口解除旧模式、挂新模式（内部已 Post 到 UI 线程）
-            SaveStatusText.Text = key == "swipe"
-                ? "已切换到卡包模式：滚轮 / 触摸横滑翻卡"
-                : "已切换到普通模式：右上角下拉框切卡";
-        }
-        else if (key == "multi")
-        {
-            // 窗口模式还没实装：弹回当前实际模式，动画只做形态演示
-            _syncingMode = true;
-            try
-            {
-                SelectModeRadio(settings.PresentationModeKey);
-            }
-            finally
-            {
-                _syncingMode = false;
-            }
-
-            SaveStatusText.Text = "窗口模式还在规划中——刚才只是形态演示，当前仍是普通模式";
-        }
-
+            "swipe" => "已切换到卡包模式",
+            "multi" => "已切换到窗口模式",
+            "sidebar" => "已切换到侧边栏模式",
+            _ => "已切换到普通模式"
+        };
         PlayModeAnimation(key);
     }
 
@@ -528,33 +654,54 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             return;
         }
 
-        var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        if (!PickBackgroundButton.IsEnabled) return;
+        var label = PickBackgroundButton.Content;
+        var minimum = PickBackgroundButton.MinWidth;
+        try
         {
-            Title = "选择背景图片",
-            AllowMultiple = false,
-            FileTypeFilter = new[]
+            PickBackgroundButton.MinWidth = Math.Max(minimum, PickBackgroundButton.Bounds.Width);
+            PickBackgroundButton.Content = new FluentAvalonia.UI.Controls.ProgressRing
+                { Width = 16, Height = 16, IsActive = true };
+            PickBackgroundButton.IsEnabled = false;
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
             {
-                new FilePickerFileType("图片")
+                Title = "选择背景图片",
+                AllowMultiple = false,
+                FileTypeFilter = new[]
                 {
-                    Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp" }
+                    new FilePickerFileType("图片")
+                    {
+                        Patterns = new[] { "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp" }
+                    }
                 }
+            });
+
+            if (files.Count == 0)
+            {
+                return;
             }
-        });
 
-        if (files.Count == 0)
-        {
-            return;
+            var path = files[0].TryGetLocalPath();
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                SaveStatusText.Text = "只支持本地图片文件";
+                return;
+            }
+
+            BackgroundPathBox.Text = path;
+            ApplyLive();
         }
-
-        var path = files[0].TryGetLocalPath();
-        if (string.IsNullOrWhiteSpace(path))
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
         {
-            SaveStatusText.Text = "只支持本地图片文件";
-            return;
+            SaveStatusText.Text = $"选择图片失败：{ex.Message}";
         }
-
-        BackgroundPathBox.Text = path;
-        ApplyLive();
+        finally
+        {
+            PickBackgroundButton.Content = label;
+            PickBackgroundButton.MinWidth = minimum;
+            PickBackgroundButton.IsEnabled = true;
+        }
     }
 
     private void DemoBackground_OnClick(object? sender, RoutedEventArgs e)
@@ -596,6 +743,7 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             return;
         }
 
+        _inkSave.Stop();
         plugin.Settings.Appearance = new AppearanceSettings();
         plugin.Settings.Typography = new TypographySettings();
 
@@ -605,6 +753,7 @@ public partial class PocketMainSettingsPage : SettingsPageBase
 
         plugin.SaveSettings();
         plugin.ApplyAppearance();
+        RefreshThemeInk();
         SaveStatusText.Text = "外观已恢复默认";
     }
 

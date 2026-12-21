@@ -2,6 +2,8 @@ using System.Collections.Generic;
 
 namespace ClassSidePocket.Models;
 
+public sealed record CardPlacement(int Left, int Top, double Width, double Height, bool Collapsed);
+
 /// <summary>
 /// ClassSidePocket 的持久化设置，保存在插件配置目录下的 Settings.json 中。
 /// </summary>
@@ -106,10 +108,16 @@ public class PocketSettings
     public TimetableSettings Timetable { get; set; } = new();
 
     /// <summary>
-    /// 呈现模式 key：normal = 普通卡片选择（下拉框切换），swipe = 滑动切换卡片（开发中），
-    /// multi = 多窗口独立卡片（开发中）。0.10-dev 只实现 normal。
+    /// 呈现模式 key：normal = 普通卡片选择（下拉框切换），swipe = 滑动切换卡片，
+    /// multi = 独立窗口，sidebar = 右侧自动收起。
     /// </summary>
     public string PresentationModeKey { get; set; } = "normal";
+
+    /// <summary>设置界面偏好，旧配置缺少此项时使用新版布局。</summary>
+    public bool UseClassicSettings { get; set; }
+
+    public Dictionary<string, CardPlacement> CardWindows { get; set; } = new();
+    public double SidebarWidth { get; set; } = 340;
 
     /// <summary>
     /// 滑动模式的层级渐变（0.10.4-dev 新增）：翻页时新卡带缩放（0.94 → 1.0）与
