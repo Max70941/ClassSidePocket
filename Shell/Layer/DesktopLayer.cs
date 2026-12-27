@@ -22,6 +22,8 @@ namespace ClassSidePocket.Shell.Layer;
 internal static class DesktopLayer
 {
     private const int HwndBottom = 1;
+    private static readonly IntPtr HwndTopmost = new(-1);
+    private static readonly IntPtr HwndNotopmost = new(-2);
 
     private const uint SwpNoSize = 0x0001;
     private const uint SwpNoMove = 0x0002;
@@ -89,6 +91,35 @@ internal static class DesktopLayer
         catch
         {
             // 窗口还没显示出来时忽略，下一秒会重试
+        }
+    }
+
+    /// <summary>
+    /// 切换置顶带（不抢焦点、不动尺寸位置）。侧边栏的「碰到右缘浮上来 / 沉回去」用。
+    /// 非 Windows 平台退化为 Avalonia 的 Topmost 属性。
+    /// </summary>
+    public static void SetTopmost(Window window, bool topmost)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            window.Topmost = topmost;
+            return;
+        }
+
+        var handle = HandleOf(window);
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        try
+        {
+            SetWindowPos(handle, topmost ? HwndTopmost : HwndNotopmost, 0, 0, 0, 0,
+                SwpNoSize | SwpNoMove | SwpNoActivate | SwpNoOwnerZOrder | SwpNoSendChanging);
+        }
+        catch
+        {
+            // 窗口还没显示出来时忽略
         }
     }
 

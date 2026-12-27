@@ -4,6 +4,8 @@ using Avalonia.Threading;
 using ClassSidePocket.Cards;
 using ClassSidePocket.Models;
 using ClassSidePocket.PresentationModes;
+using ClassSidePocket.Shell.Geometry;
+using ClassSidePocket.Shell.Position;
 
 namespace ClassSidePocket.Views;
 
@@ -14,9 +16,9 @@ public partial class PocketWindow
     private readonly Dictionary<string, CardContext> _contexts = new();
     private readonly Dictionary<string, PocketWindow> _companions = new();
     private bool Multi => _presentationMode is MultiWindowMode;
-    private bool Sidebar => _presentationMode?.Key == "sidebar";
+    // 侧边栏自 0.12.0.4 起是独立窗口（SidebarWindow），主窗口不再有侧边栏变体。
     private bool SpecialLayout => _single != null ||
-        (_presentationMode?.Key ?? _plugin.Settings.PresentationModeKey) is "multi" or "sidebar";
+        (_presentationMode?.Key ?? _plugin.Settings.PresentationModeKey) is "multi";
     private bool LayoutBusy => _drag.IsDragging || Sheets.IsOpen ||
         _companions.Values.Any(w => w._drag.IsDragging || w.Sheets.IsOpen);
 
@@ -99,6 +101,16 @@ public partial class PocketWindow
         var cols = Math.Max(1, area.Width / stepX);
         var rows = Math.Max(1, area.Height / stepY);
         var offset = _slot / (cols * rows) * 36;
+        // 0.12.0.2（BUGS-2026-12-26 Bug1）：存档判废，对齐 PositionStore.Restore 的恢复防线——
+        // 负坐标 / 与所有屏幕工作区无交集 / 磁吸模式下的 (0,0) 都是启动期污染档，直接回退自动网格。
+        // 0.12.0.3：判定抽进 CardPlacementGuard（纯函数，pockettest 锁住）。
+        if (saved is not null &&
+            !CardPlacementGuard.IsArchiveValid(saved.Left, saved.Top, _position.GetAllWorkingAreas(),
+                s.PositionMode == 1))
+        {
+            saved = null;
+        }
+
         var target = saved == null
             ? new PixelPoint(area.Right - stepX * (1 + _slot % cols) - offset, area.Y + 12 + stepY * (_slot / cols % rows) + offset)
             : new PixelPoint(saved.Left, saved.Top);
@@ -106,11 +118,26 @@ public partial class PocketWindow
         _position.EnsureOnScreen(fullyVisible: true);
         ApplyCollapsedVisual();
         ToolTip.SetTip(CollapsedRoot, _cardMap[id].Title + " · 双击展开");
+        if (saved is not null)
+        {
+            BeginPlacementCorrection(id);
+        }
     }
 
-    private void SaveCardPlacement()
+    /// <summary>把当前卡窗口的几何写进 CardWindows 存档。</summary>
+    /// <param name="force">true = 用户明确摆位（拖动收尾），绕过启动稳定期立即落盘。</param>
+    private void SaveCardPlacement(bool force = false)
     {
         if (CurrentCard() is not { } card || IsDocked) return;
+
+        // 0.12.0.2（BUGS-2026-12-26 Bug1）：multi 模式以前绕过 SaveGate 与落盘防线，
+        // WM 抢位的瞬态位置（典型是 (0,0)）会被直接写进 CardWindows，重启后原样恢复到左上角。
+        // 0.12.0.3：判定抽进 CardPlacementGuard（纯函数，pockettest 锁住），这里只负责取数。
+        if (!CardPlacementGuard.ShouldPersist(Position, _position.GetAllWorkingAreas(), _position.IsInWarmup, force))
+        {
+            return;
+        }
+
         var placement = new CardPlacement(Position.X, Position.Y, _collapsed ? _expandedWidth : Width,
             _collapsed ? _expandedHeight : Height, _collapsed);
         var map = _plugin.Settings.CardWindows;
@@ -119,105 +146,43 @@ public partial class PocketWindow
         _plugin.SaveSettings();
     }
 
-    // 缩窄真实窗口以免滑到相邻显示器，也避免透明区截获桌面点击。
-    private readonly DispatcherTimer _sidebarMotion = new() { Interval = TimeSpan.FromMilliseconds(16) };
-    private readonly DispatcherTimer _sidebarDelay = new() { Interval = TimeSpan.FromMilliseconds(850) };
-    private double _sidebarAmount = 1;
-    private double _sidebarStart;
-    private long _sidebarTime;
-    private bool _opening;
-    private PixelRect _sidebarArea;
+    // 0.12.0.2（Bug1）：多窗口启动位置校正——WM / 宿主可能在 OnLoaded 之后覆盖摆位
+    //（HANDOFF §2① 红线），而 multi 模式在 PR #2 里整段跳过了 BeginStartupCorrection。
+    // 轻量版：前 5 秒每 500ms 把窗口拉回 CardWindows 存档；拖动 / 弹层 / 收边 / 程序摆位时立即停。
+    private DispatcherTimer? _placementCorrection;
+    private int _placementCorrectionLeft;
 
-    private void StartSidebar()
+    private void BeginPlacementCorrection(string id)
     {
-        _sidebarAmount = 1;
-        _opening = true;
-        ToolTip.SetTip(DockHandleBar, "悬停或轻触展开侧边栏");
-        MinWidth = 8;
-        CanResize = false;
-        PanelRoot.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
-        DragHandle.Cursor = Avalonia.Input.Cursor.Default;
-        ToolTip.SetTip(DragHandle, "右键切换卡片");
-        ToolTip.SetTip(CollapseButton, "收回侧边栏");
-        _sidebarMotion.Tick += OnSidebarFrame;
-        _sidebarDelay.Tick += OnSidebarDelay;
-        LayoutSidebar();
-        _sidebarDelay.Start();
-    }
-
-    private void StopSidebar()
-    {
-        if (!Sidebar) return;
-        _sidebarMotion.Stop();
-        _sidebarDelay.Stop();
-        _sidebarMotion.Tick -= OnSidebarFrame;
-        _sidebarDelay.Tick -= OnSidebarDelay;
-        PanelRoot.Width = double.NaN;
-        PanelRoot.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
-        PanelRoot.IsVisible = true;
-        PanelRoot.IsHitTestVisible = true;
-        DockHandleBar.IsVisible = false;
-        ToolTip.SetTip(DockHandleBar, "上课已收边 · 悬停拉回");
-        DragHandle.Cursor = new Avalonia.Input.Cursor(Avalonia.Input.StandardCursorType.SizeAll);
-        ToolTip.SetTip(DragHandle, "按住拖动窗口，右键切换卡片");
-        ToolTip.SetTip(CollapseButton, "收起成小按钮");
-    }
-
-    private void LayoutSidebar()
-    {
-        _sidebarArea = _position.GetWorkingArea();
-        var area = _sidebarArea;
-        var scale = _position.Scaling;
-        var full = Math.Clamp(_plugin.Settings.SidebarWidth, 240, Math.Max(240, area.Width / scale));
-        Height = Math.Max(260, area.Height / scale - 16);
-        PanelRoot.Width = full;
-        Width = Math.Round(8 + (full - 8) * _sidebarAmount);
-        PanelRoot.IsVisible = _sidebarAmount > 0;
-        PanelRoot.IsHitTestVisible = _sidebarAmount == 1;
-        DockHandleBar.IsVisible = _sidebarAmount == 0;
-        _position.SetPosition(new PixelPoint(area.Right - (int)Math.Round(Width * scale), area.Y + (int)Math.Round(8 * scale)));
-    }
-
-    private void SlideSidebar(bool open)
-    {
-        if (!Sidebar) return;
-        _sidebarDelay.Stop();
-        if (open == _opening && (_sidebarMotion.IsEnabled || _sidebarAmount == (open ? 1 : 0))) return;
-        _opening = open;
-
-        // 与 AIIsland 的重新定位档对齐：167ms + Reposition 曲线；关闭动画时直接到位。
-        if (!PocketMotion.Enabled)
+        StopPlacementCorrection();
+        _placementCorrectionLeft = 10;
+        _placementCorrection = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        _placementCorrection.Tick += (_, _) =>
         {
-            _sidebarAmount = open ? 1 : 0;
-            LayoutSidebar();
-            if (open) _sidebarDelay.Start();
-            return;
-        }
+            if (--_placementCorrectionLeft <= 0 || _drag.IsDragging || Sheets.IsOpen || IsDocked ||
+                _position.IsSnapping)
+            {
+                StopPlacementCorrection();
+                return;
+            }
 
-        _sidebarStart = _sidebarAmount;
-        _sidebarTime = System.Diagnostics.Stopwatch.GetTimestamp();
-        _sidebarMotion.Start();
+            var saved = _plugin.Settings.CardWindows?.GetValueOrDefault(id);
+            if (saved is null)
+            {
+                StopPlacementCorrection();
+                return;
+            }
+
+            _position.SetPosition(new PixelPoint(saved.Left, saved.Top));
+            _position.EnsureOnScreen(fullyVisible: true);
+        };
+        _placementCorrection.Start();
     }
 
-    private void OnSidebarFrame(object? sender, EventArgs e)
+    private void StopPlacementCorrection()
     {
-        var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(_sidebarTime).TotalMilliseconds;
-        var t = PocketMotion.Progress(elapsed, PocketMotion.FastMs);
-        var eased = PocketMotion.Reposition.Ease(t);
-        _sidebarAmount = _sidebarStart + ((_opening ? 1 : 0) - _sidebarStart) * eased;
-        LayoutSidebar();
-        if (t >= 1)
-        {
-            _sidebarMotion.Stop();
-            if (_opening) _sidebarDelay.Start();
-        }
-    }
-
-    private void OnSidebarDelay(object? sender, EventArgs e)
-    {
-        if (IsPointerOver) { _sidebarDelay.Stop(); return; }
-        if (ModeCombo.IsDropDownOpen || Sheets.IsOpen ||
-            FocusManager?.GetFocusedElement() is TextBox && IsActive) return;
-        SlideSidebar(false);
+        _placementCorrection?.Stop();
+        _placementCorrection = null;
+        _placementCorrectionLeft = 0;
     }
 }

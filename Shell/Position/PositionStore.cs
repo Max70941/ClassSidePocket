@@ -26,6 +26,10 @@ public sealed class PositionStore(
     private bool _snapping;          // 程序主动摆位中：位置事件不触发保存
     private readonly SaveGate _saveGate = new(); // 启动稳定期（ATI 同款，防瞬态污染存档）
 
+    // 屏幕 / 分辨率变化后的位置重校（0.12.0.2，BUGS-2026-12-12 #2）
+    private bool _screensHooked;
+    private DispatcherTimer? _screensDebounce;
+
     // ---- 上课收边（0.10.9-dev）----
     private bool _docked;                     // 当前处于收边态（把手露在屏内）
     private bool _dockAnimating;              // 收边 / 展开动画进行中
@@ -122,10 +126,15 @@ public sealed class PositionStore(
             win.Height = h;
         }
 
+        // 0.12.0.2（BUGS-2026-12-12 #2）：屏幕枚举未就绪不再直接放弃恢复——
+        // 原实现 Primary 为 null 就 return，窗口留在 WM 默认位（收起浮窗重启后跑到右上角）。
+        // 退用任一可用工作区 / 1920×1040 兜底，照常恢复存档位。
+        HookScreensChanged(win);
         var screen = win.Screens.Primary;
-        if (screen is null)
+        var fallbackArea = AllWorkingAreas().FirstOrDefault();
+        if (screen is null && fallbackArea == default)
         {
-            return;
+            fallbackArea = new PixelRect(0, 0, 1920, 1040);
         }
 
         var archiveValid = s.Left >= 0 && s.Top >= 0;
@@ -150,7 +159,47 @@ public sealed class PositionStore(
             return;
         }
 
-        SetPosition(PocketGeometry.DefaultPosition(win.Width, win.Height, screen.Scaling, screen.WorkingArea));
+        SetPosition(PocketGeometry.DefaultPosition(
+            win.Width, win.Height, screen?.Scaling ?? 1.0, screen?.WorkingArea ?? fallbackArea));
+    }
+
+    /// <summary>
+    /// 屏幕 / 分辨率变化后重跑一次位置校验（0.12.0.2，BUGS-2026-12-12 #2）：
+    /// 覆盖「启动 5 秒校正期之后才发生分辨率切换」的时序——原实现只有 Restore 一次性恢复，
+    /// 校正期一过就无人纠正。防抖 400ms：Screens.Changed 在多屏插拔 / 缩放变更时会连发。
+    /// </summary>
+    private void HookScreensChanged(Window win)
+    {
+        if (_screensHooked)
+        {
+            return;
+        }
+
+        _screensHooked = true;
+        win.Screens.Changed += (_, _) =>
+        {
+            if (Win is null)
+            {
+                return;
+            }
+
+            _screensDebounce ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            _screensDebounce.Stop();
+            _screensDebounce.Tick -= OnScreensSettled;
+            _screensDebounce.Tick += OnScreensSettled;
+            _screensDebounce.Start();
+        };
+    }
+
+    private void OnScreensSettled(object? sender, EventArgs e)
+    {
+        _screensDebounce?.Stop();
+        if (IsDocked || _dockAnimating)
+        {
+            return; // 收边态的位置是临时的，不校正（EnsureRestoredPosition 内部也有同款保护）
+        }
+
+        EnsureRestoredPosition();
     }
 
     /// <summary>
@@ -395,6 +444,15 @@ public sealed class PositionStore(
                 s.CompactWidth = win.Width;
                 s.CompactHeight = win.Height;
                 break;
+            case BoundsTarget.Timetable:
+                // 0.12.0.2（BUGS-2026-12-12 #1）：课表专用尺寸写自己的设置组，不污染主尺寸
+                if (s.Timetable is not null)
+                {
+                    s.Timetable.TimetableWidth = win.Width;
+                    s.Timetable.TimetableHeight = win.Height;
+                }
+
+                break;
         }
 
         persist();
@@ -464,6 +522,13 @@ public sealed class PositionStore(
     /// <summary>所有屏幕的工作区（物理像素）。拿不到时返回空数组，调用方按「无法判定」放行。</summary>
     private PixelRect[] AllWorkingAreas() =>
         Win?.Screens.All.Select(a => a.WorkingArea).ToArray() ?? Array.Empty<PixelRect>();
+
+    /// <summary>
+    /// 所有屏幕的工作区（物理像素）。0.12.0.2 暴露给多窗口布局复用落盘防线与存档判废
+    /// （BUGS-2026-12-26 Bug1：multi 模式以前完全没有这两道防线）。
+    /// 拿不到时返回空数组，调用方按「无法判定」放行。
+    /// </summary>
+    public PixelRect[] GetAllWorkingAreas() => AllWorkingAreas();
 
     /// <summary>
     /// 当前屏幕工作区（物理像素）。拖动手势用它做拖动中的位置钳制；

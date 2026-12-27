@@ -9,6 +9,7 @@ using ClassIsland.Shared.Helpers;
 using ClassSidePocket.Migrations;
 using ClassSidePocket.Models;
 using ClassSidePocket.Services.Notifications;
+using ClassSidePocket.Shell.Sidebar;
 using ClassSidePocket.Views;
 using ClassSidePocket.Views.Settings;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,9 @@ public class PocketPlugin : PluginBase
 
     private PocketWindow? _window;
 
+    /// <summary>侧边栏盒子窗口（0.12.0.4 起独立于主窗口）。</summary>
+    private SidebarWindow? _sidebar;
+
     /// <summary>
     /// 托盘「退出 Side Pocket」后的会话标志：本次 ClassIsland 运行期间不再自动弹窗，
     /// 重启 CI 后清零恢复显示（0.10.4-dev，托盘入口配套）。
@@ -41,6 +45,12 @@ public class PocketPlugin : PluginBase
 
     /// <summary>面板主窗口（未显示时为 null）。窗口设置弹窗的「小幕布」用它的真实位置 / 大小做预览。</summary>
     public PocketWindow? MainWindow => _window;
+
+    /// <summary>侧边栏盒子窗口（呈现模式 = sidebar 时由它出面，主窗口不创建）。</summary>
+    public SidebarWindow? SidebarWindow => _sidebar;
+
+    /// <summary>当前是否有任一外壳窗口可见（托盘菜单读它）。</summary>
+    public bool IsPocketVisible => _window is { IsVisible: true } || _sidebar is { IsVisible: true };
 
     /// <summary>OOBE 引导窗口（0.10.5-dev）。重走时复用已有实例。</summary>
     private Views.OobeWindow? _oobe;
@@ -96,10 +106,22 @@ public class PocketPlugin : PluginBase
         // 插件初始化时主程序还没启动完毕，这里只做配置加载（含 0.9.x 导入）和事件订阅
         Settings = LoadSettingsWithMigration();
 
+        // 0.12.0.5：侧边栏从「呈现模式里的一个选项」变成独立开关（可与普通 / 卡包模式共存）
+        var (migratedMode, migratedSidebar) = SidebarOptions.MigrateMode(
+            Settings.PresentationModeKey, Settings.Sidebar.Enabled);
+        Settings.PresentationModeKey = migratedMode;
+        Settings.Sidebar.Enabled = migratedSidebar;
+        // 旧存档里的「侧边栏宽度」搬进侧边栏自己的宽度
+        if (Math.Abs(Settings.SidebarWidth - 340) > 0.5)
+        {
+            Settings.Sidebar.Width = SidebarOptions.NormalizeWidth(Settings.SidebarWidth);
+        }
+
         // 把设置页注册进 ClassIsland 的应用设置：一个 ClassSidePocket 分组，下面挂三个子页
         services.AddSettingsPageGroup(SettingsGroup.Id, SettingsGroup.Icon, SettingsGroup.Name);
         services.AddSettingsPage<PocketMainSettingsPage>();
         services.AddSettingsPage<PocketCardsSettingsPage>();
+        services.AddSettingsPage<PocketSidebarSettingsPage>();
 
         // 注册提醒提供方。只有走过这一步，NotificationProviderBase 才能在
         // NotificationProviderRegistryService 里找到自己的注册信息，否则构造函数会抛异常。
@@ -170,6 +192,9 @@ public class PocketPlugin : PluginBase
     private void OnAppStopping(object? sender, EventArgs e)
     {
         Dispatcher.UIThread.Post(() => _trayIcon?.Dispose());
+        // 0.12.0.2（BUGS-2026-12-12 #2）：退出时序里窗口 OnClosed 可能赶不上，
+        // 写盘前强制采集一次最终几何，否则最后一次位置会丢（收起浮窗重启后位置不恢复）。
+        _window?.SaveBounds(force: true);
         SaveSettings();
     }
 
@@ -246,8 +271,29 @@ public class PocketPlugin : PluginBase
     /// </summary>
     public void ShowPocket()
     {
+        // 0.12.0.5：侧边栏是独立外壳，可与普通 / 卡包模式同时开着；
+        // 只有窗口模式（多窗口）独占——开它就关侧边栏。
+        var (wantMain, wantSidebar) = SidebarOptions.ResolveShells(
+            Settings.PresentationModeKey, Settings.Sidebar.Enabled);
+
+        if (wantSidebar)
+        {
+            ShowSidebar();
+        }
+        else
+        {
+            CloseSidebar();
+        }
+
+        if (!wantMain)
+        {
+            return;
+        }
+
         // 0.10.6-dev：显式显示 = 清除「用户手动隐藏」，否则「上课时隐藏」轮询会把它再藏回去
         _window?.DisplayPolicy.SetUserHidden(false);
+        // 0.12.0.2（BUGS-2026-12-26 Bug2）：上课中显式唤醒 = 明确意图，本节课不再被自动隐藏
+        _window?.DisplayPolicy.SuppressHiddenForCurrentClass();
 
         if (_window is { IsVisible: true })
         {
@@ -266,6 +312,42 @@ public class PocketPlugin : PluginBase
         _window = new PocketWindow(this);
         _window.Closed += (_, _) => _window = null; // 已关闭的窗口不能重新 Show，置空走新建
         _window.Show();
+    }
+
+    /// <summary>显示侧边栏盒子（已存在则唤醒：展开 + 本节课不再自动隐藏）。</summary>
+    private void ShowSidebar()
+    {
+        if (_sidebar is { } existing)
+        {
+            existing.Wake();
+            return;
+        }
+
+        _sidebar = new SidebarWindow(this);
+        _sidebar.Closed += (_, _) => _sidebar = null;
+        _sidebar.Show();
+    }
+
+    private void CloseMainWindow()
+    {
+        if (_window is not { } window)
+        {
+            return;
+        }
+
+        _window = null;
+        window.Close();
+    }
+
+    private void CloseSidebar()
+    {
+        if (_sidebar is not { } sidebar)
+        {
+            return;
+        }
+
+        _sidebar = null;
+        sidebar.Close();
     }
 
     /// <summary>
@@ -303,6 +385,12 @@ public class PocketPlugin : PluginBase
     /// </summary>
     public void HidePocket()
     {
+        if (_sidebar is { IsVisible: true })
+        {
+            _sidebar.SetUserHidden(true);
+            Dispatcher.UIThread.Post(() => _sidebar?.Hide());
+        }
+
         if (_window is { IsVisible: true })
         {
             _window.DisplayPolicy.SetUserHidden(true);
@@ -319,12 +407,16 @@ public class PocketPlugin : PluginBase
     /// </summary>
     public void ApplyAppearance()
     {
-        if (_window is null)
+        if (_window is null && _sidebar is null)
         {
             return;
         }
 
-        Dispatcher.UIThread.Post(() => _window?.ApplyAppearance());
+        Dispatcher.UIThread.Post(() =>
+        {
+            _window?.ApplyAppearance();
+            _sidebar?.ApplyAppearance();
+        });
     }
 
     /// <summary>
@@ -411,12 +503,32 @@ public class PocketPlugin : PluginBase
     /// </summary>
     public void ApplyPresentationMode()
     {
-        if (_window is null)
+        // 面板当前根本没开着：不在设置页里凭空开窗，下次「显示」时按新模式创建。
+        if (_window is null && _sidebar is null)
         {
             return;
         }
 
-        Dispatcher.UIThread.Post(() => _window?.ApplyPresentationMode());
+        var (wantMain, wantSidebar) = SidebarOptions.ResolveShells(
+            Settings.PresentationModeKey, Settings.Sidebar.Enabled);
+
+        if (wantSidebar != (_sidebar is not null))
+        {
+            if (wantSidebar)
+            {
+                ShowSidebar();
+            }
+            else
+            {
+                CloseSidebar();
+            }
+        }
+
+        if (wantMain)
+        {
+            // 模式本身变了（普通 / 卡包 / 窗口）才重建主窗口
+            Dispatcher.UIThread.Post(() => _window?.ApplyPresentationMode());
+        }
     }
 
     /// <summary>
@@ -424,13 +536,21 @@ public class PocketPlugin : PluginBase
     /// </summary>
     public void ApplyRuntimeSettings()
     {
-        if (_window is null)
+        if (_window is null && _sidebar is null)
         {
             return;
         }
 
-        Dispatcher.UIThread.Post(() => _window?.ReloadSettings());
+        Dispatcher.UIThread.Post(() =>
+        {
+            _window?.ReloadSettings();
+            _sidebar?.ReloadSettings();
+        });
     }
+
+    /// <summary>设置页改了侧边栏专属选项（上课行为 / 收回延迟 / 浮起 / 宽度）后立即套用。</summary>
+    public void ApplySidebarSettings()
+        => Dispatcher.UIThread.Post(() => _sidebar?.ApplySidebarSettings());
 
     /// <summary>
     /// 窗口被拖动 / 缩放过了（位置服务广播；设置页用它同步输入框）。

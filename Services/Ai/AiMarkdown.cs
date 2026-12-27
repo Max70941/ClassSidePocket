@@ -23,7 +23,7 @@ public static class AiMarkdown
     /// <summary>
     /// 把 Markdown 文本渲染进目标 TextBlock 的 Inlines。
     /// </summary>
-    public static void Build(TextBlock target, string text, IBrush foreground)
+    public static void Build(TextBlock target, string text, IBrush foreground, double codeFontSize = 11)
     {
         // Avalonia 的 TextBlock.Inlines 标注可空：统一取局部变量并按需创建，消除 CS8602
         var inlines = target.Inlines ??= new InlineCollection();
@@ -37,7 +37,7 @@ public static class AiMarkdown
             {
                 if (raw.TrimStart().StartsWith("```"))
                 {
-                    FlushCodeBlock(target, codeBuffer);
+                    FlushCodeBlock(target, codeBuffer, codeFontSize);
                     inCodeBlock = false;
                 }
                 else
@@ -97,11 +97,11 @@ public static class AiMarkdown
         // 未闭合的 ``` 代码块兜底：有多少渲染多少
         if (inCodeBlock)
         {
-            FlushCodeBlock(target, codeBuffer);
+            FlushCodeBlock(target, codeBuffer, codeFontSize);
         }
     }
 
-    private static void FlushCodeBlock(TextBlock target, List<string> buffer)
+    private static void FlushCodeBlock(TextBlock target, List<string> buffer, double codeFontSize = 11)
     {
         if (buffer.Count == 0)
         {
@@ -117,7 +117,7 @@ public static class AiMarkdown
         inlines.Add(new Run(string.Join('\n', buffer))
         {
             FontFamily = new FontFamily("Consolas, Courier New"),
-            FontSize = 11,
+            FontSize = codeFontSize,
             Foreground = new SolidColorBrush(Color.Parse("#FF9CD3F5"))
         });
     }

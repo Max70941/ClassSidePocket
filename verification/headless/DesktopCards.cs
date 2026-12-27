@@ -14,6 +14,7 @@ using ClassSidePocket.Cards.Timetable;
 using ClassSidePocket.Models;
 using ClassSidePocket.Services.Weather;
 using ClassSidePocket.Services.Ai;
+using ClassSidePocket.Services.Duty;
 using Avalonia.Media.Imaging;
 using ClassSidePocket.Views;
 using ClassSidePocket.Views.Settings;
@@ -44,6 +45,17 @@ internal static class DesktopCards
         }
     }
 
+    /// <summary>把伪造的 DutyIsland 服务实例注入反射桥（无头环境没有真实 DutyIsland）。</summary>
+    private static void InjectDuty(object service)
+    {
+        typeof(DutyIslandBridge).GetField("_status", BindingFlags.NonPublic | BindingFlags.Static)!
+            .SetValue(null, new DutyStatus(DutyStatusLevel.Ready, "mock", true, true));
+        typeof(DutyIslandBridge).GetField("_service", BindingFlags.NonPublic | BindingFlags.Static)!
+            .SetValue(null, service);
+        typeof(DutyIslandBridge).GetField("_serviceResolved", BindingFlags.NonPublic | BindingFlags.Static)!
+            .SetValue(null, true);
+    }
+
     public static void Run(bool native)
     {
         var output = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "cards")).FullName;
@@ -70,6 +82,7 @@ internal static class DesktopCards
         settings.Notice.Animation = NoticeAnimation.Scroll;
         settings.EnableShowAnimation = false;
         settings.Features.Notices = settings.Features.Timetable = true;
+        settings.Features.Duty = true;
         foreach (var name in new[] { "数学练习册", "班级相册", "图书角", "课程资料", "作业文件夹" })
             settings.Shortcuts.Add(new ShortcutItem { Name = name });
         settings.Notices.Add(new NoticeItem { Text = "下节课带实验报告", Time = "08:30" });
@@ -82,6 +95,11 @@ internal static class DesktopCards
         settings.Ai.Backend = AiBackend.AiIslandApi;
         settings.Features.Ai = settings.Ai.PockAi.Enabled = true;
         settings.Ai.PockAi.ShowScreenshotButton = settings.Ai.PockAi.ShowVoiceButton = true;
+        if (Environment.GetCommandLineArgs().Contains("--settings-window"))
+        {
+            SettingsWindowShot.Run(output);
+            return;
+        }
         if (Environment.GetCommandLineArgs().Contains("--motion"))
         {
             typeof(PocketPlugin).GetProperty("Current")!.SetValue(null, plugin);
@@ -92,6 +110,16 @@ internal static class DesktopCards
         {
             typeof(PocketPlugin).GetProperty("Current")!.SetValue(null, plugin);
             SettingsAudit.Run(plugin,output);
+            return;
+        }
+        if (Environment.GetCommandLineArgs().Contains("--sidebar"))
+        {
+            typeof(PocketPlugin).GetProperty("Current")!.SetValue(null, plugin);
+            var dir = Environment.GetCommandLineArgs() is var a && Array.IndexOf(a, "--sidebar") < a.Length - 1
+                ? a[Array.IndexOf(a, "--sidebar") + 1]
+                : Path.Combine(output, "sidebar");
+            Directory.CreateDirectory(dir);
+            SidebarShots.Run(plugin, dir);
             return;
         }
         if (Environment.GetCommandLineArgs().Contains("--preferences"))
@@ -247,6 +275,33 @@ internal static class DesktopCards
             if (motion.Opacity != 1 || motion.RenderTransform is not TranslateTransform { Y: 0 })
                 throw new Exception($"Transition did not settle, opacity={motion.Opacity}, offset={motion.RenderTransform}");
         }
+
+        // 独立值日生卡片验证（--duty）：绕过 PockAi 会话测试，单独验证三种形态渲染
+        if (Environment.GetCommandLineArgs().Contains("--duty"))
+        {
+            InjectDuty(DutyMock.BuildService());
+            SelectCard("duty");
+            Settle();
+            Shot("duty");
+            var dCard = (DutyCard)host.Content!;
+            var dHost = dCard.FindControl<StackPanel>("Host")!;
+            if (dHost.Children.Count == 0 || dHost.Children[0] is not Grid)
+                throw new Exception("Duty standard mode should render plan title");
+            settings.Duty.DisplayMode = 1;
+            dCard.ReloadSettings();
+            Settle();
+            Shot("duty-compact");
+            settings.Duty.DisplayMode = 2;
+            dCard.ReloadSettings();
+            Settle();
+            Shot("duty-full");
+            if (!dHost.Children.OfType<TextBlock>().Any(t => t.Text == "明天"))
+                throw new Exception("Duty full mode missing tomorrow section");
+            settings.Duty.DisplayMode = 0;
+            Console.WriteLine("Duty card rendered: standard / compact / full");
+            return;
+        }
+
         SelectCard("panel");
         SelectCard("notices");
         SelectCard("time");
@@ -424,6 +479,29 @@ internal static class DesktopCards
             if (host.Content is NoticesCard notices)
                 SettingsAudit.TestNotices(window,notices,settings);
         }
+
+        // 值日生三种显示模式（标准 / 极简 / 完整，含明天预览与未排班灰显）
+        InjectDuty(DutyMock.BuildService());
+        SelectCard("duty");
+        Settle();
+        Shot("duty");
+        var dutyCard = (DutyCard)host.Content!;
+        var dutyHost = dutyCard.FindControl<StackPanel>("Host")!;
+        if (dutyHost.Children.Count == 0 || dutyHost.Children[0] is not Grid)
+            throw new Exception("Duty standard mode should render plan title");
+        settings.Duty.DisplayMode = 1;
+        dutyCard.ReloadSettings();
+        Settle();
+        Shot("duty-compact");
+        settings.Duty.DisplayMode = 2;
+        dutyCard.ReloadSettings();
+        Settle();
+        Shot("duty-full");
+        if (!dutyHost.Children.OfType<TextBlock>().Any(t => t.Text == "明天"))
+            throw new Exception("Duty full mode missing tomorrow section");
+        settings.Duty.DisplayMode = 0;
+        SelectCard("timetable");
+        Settle();
         var timetable = (TimetableCard)host.Content!;
         if (window.Width != settings.Timetable.TimetableWidth || window.Height != settings.Timetable.TimetableHeight)
             throw new Exception("Timetable size");

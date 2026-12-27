@@ -26,7 +26,6 @@ internal static class SettingsAudit
     {
         new Field[] {
             new("SwipeLayeredGradientCheck","SwipeLayeredGradient",false),
-            new("SidebarWidthSlider","SidebarWidth",430),
             new("ThemeCombo","Appearance.Theme",4),
             new("AcrylicCheck","Appearance.UseAcrylic",false),
             new("BlurSlider","Appearance.BlurAmount",35),
@@ -82,7 +81,10 @@ internal static class SettingsAudit
             new("AiDailyBox","Ai.DailyTokenLimit","123"),
             new("AiMonthlyBox","Ai.MonthlyTokenLimit","456"),
             new("AiUnlockModeCombo","Ai.UnlockMode",2),
-            new("AiUnlockMinutesBox","Ai.UnlockMinutes","15")
+            new("AiUnlockMinutesBox","Ai.UnlockMinutes","15"),
+            // 0.12.0.3：0.12.0.2 新增的 AI 卡字号滑条此前游离在审计之外（字段表只覆盖到课表字号），
+            // 这里补进映射，保证「新旧两种布局 × 三种宽度」下它都能被正确读写。
+            new("AiFontScaleSlider","Ai.FontScale",1.2)
         },
         new Field[] {
             new("FeatureTimetableCheck","Features.Timetable",true),
@@ -95,6 +97,10 @@ internal static class SettingsAudit
             new("HideFinishedCheck","Timetable.HideFinishedLessons",true),
             new("NameStyleCombo","Timetable.NameStyle",1),
             new("TomorrowModeCombo","Timetable.TomorrowMode",2)
+        },
+        new Field[] {
+            new("FeatureDutyCheck","Features.Duty",true),
+            new("DutyModeCombo","Duty.DisplayMode",2)
         },
         new Field[] {
             new("CompactModeCheck","CompactMode",true),
@@ -157,10 +163,18 @@ internal static class SettingsAudit
         object? v = saved;
         foreach (var part in field.Path.Split('.')) v = v!.GetType().GetProperty(part)!.GetValue(v);
         if (v is Enum) v = Convert.ToInt32(v);
-        var expected = (field.Stored ?? field.Input).ToString();
-        Require(v?.ToString() == expected, $"Saved {field.Path} mismatch, expected {expected}, got {v}");
+        var expected = field.Stored ?? field.Input;
+        // 0.12.0.3：数值字段按容差比对——滑条（double）经吸附/取整后可能出现 1.2000000000000002 这类尾差，
+        // 严格 ToString 相等会把正常的浮点误差判成「存档与界面不一致」。
+        Require(Same(v, expected), $"Saved {field.Path} mismatch, expected {expected}, got {v}");
         var display = Value(Get<Control>(fresh,field.Name));
-        Require(display?.ToString() == field.Input.ToString(), $"Reopen {field.Name} got {display}");
+        Require(Same(display, field.Input), $"Reopen {field.Name} got {display}");
+    }
+
+    private static bool Same(object? a, object? b)
+    {
+        if (a is double da && b is double db) return System.Math.Abs(da - db) < 1e-6;
+        return a?.ToString() == b?.ToString();
     }
 
     private static void Layout(Control page, Window host, Field[] fields)
@@ -212,15 +226,15 @@ internal static class SettingsAudit
             for (int i = 0; i < Pages.Length; i++)
             {
                 var fields = Pages[i];
-                Control page = i == 0 ? main : i == 5 ? metrics : cards;
-                if (i is > 0 and < 5)
+                Control page = i == 0 ? main : i == 6 ? metrics : cards;
+                if (i is > 0 and < 6)
                 {
                     host.Content = cards;
                     tabs.SelectedIndex = i - 1;
                 }
                 if (i == 0)
                 {
-                    foreach (var mode in new[] {"Multi", "Normal", "Swipe", "Sidebar"})
+                    foreach (var mode in new[] {"Multi", "Normal", "Swipe"})
                     {
                         Get<RadioButton>(main, "Mode" + mode + "Radio").IsChecked = true;
                         Require(Read().PresentationModeKey == mode.ToLowerInvariant(), "Mode " + mode);
@@ -235,7 +249,7 @@ internal static class SettingsAudit
                     Click(Get<Button>(main,"ClearBackgroundButton"));
                     Require(Read().Appearance.BackgroundImagePath == "", "Remove image");
                 }
-                Layout(page, i == 5 ? metrics : host, i == 0 ? fields[1..] : fields);
+                Layout(page, i == 6 ? metrics : host, i == 0 ? fields[1..] : fields);
                 foreach (var field in fields)
                 {
                     var control = Get<Control>(page,field.Name);
@@ -252,7 +266,7 @@ internal static class SettingsAudit
                     Require(Read().Reminder.RepeatCount == 4 && repeat.Text == "4", "Invalid reminder input");
                 }
                 if (i == 4) Click(Get<Button>(page, "ApplyTimetableButton"));
-                if (i == 5) Click(Get<Button>(page, "ApplyBoundsButton"));
+                if (i == 6) Click(Get<Button>(page, "ApplyBoundsButton"));
                 if (i == 3)
                 {
                     Pause(490);
@@ -291,7 +305,7 @@ internal static class SettingsAudit
                 var disk = Read();
                 Require(disk.UseClassicSettings == classic, "Saved layout");
                 config.SetValue(plugin, disk);
-                Control fresh = i == 0 ? new PocketMainSettingsPage() : i == 5 ? new WindowSettingsWindow() : new PocketCardsSettingsPage();
+                Control fresh = i == 0 ? new PocketMainSettingsPage() : i == 6 ? new WindowSettingsWindow() : new PocketCardsSettingsPage();
                 foreach (var field in fields) CheckField(field,disk,fresh);
                 if (fresh is Window w) w.Close();
                 config.SetValue(plugin, settings);
@@ -334,6 +348,61 @@ internal static class SettingsAudit
             modeBox.SelectedIndex = 0;
             Click(saveAi);
             Require(!AiGuard.HasAdminPassword(Read()) && !AiGuard.AiNeedsUnlock(Read().Ai), "Clear admin");
+
+            // 0.12.0.5：侧边栏专属设置页（开启侧边栏后才显示内容）
+            host.Content = null;
+            plugin.Settings.Sidebar.Enabled = false;
+            var closed = new PocketSidebarSettingsPage();
+            Require(Get<Border>(closed, "DisabledCard").IsVisible && !Get<StackPanel>(closed, "Body").IsVisible,
+                "Sidebar page should be gated when sidebar is off");
+
+            plugin.Settings.Sidebar.Enabled = true;
+            var side = new PocketSidebarSettingsPage();
+            host.Content = side;
+            host.UpdateLayout();
+            var sideFields = new[]
+            {
+                new Field("WidthSlider", "Sidebar.Width", 430),
+                new Field("FillHeightCheck", "Sidebar.FillHeight", false),
+                new Field("HeightSlider", "Sidebar.Height", 900),
+                new Field("TopMarginSlider", "Sidebar.TopMargin", 20),
+                new Field("BottomMarginSlider", "Sidebar.BottomMargin", 12),
+                new Field("RadiusSlider", "Sidebar.CornerRadius", 12),
+                new Field("LayerCombo", "Sidebar.LayerMode", 3),
+                new Field("RaiseCheck", "Sidebar.RaiseOnEdgeHover", false),
+                new Field("ClassCombo", "Sidebar.ClassBehavior", 1),
+                new Field("DelaySlider", "Sidebar.AutoCloseDelayMs", 1200),
+                new Field("ThemeCombo", "Sidebar.Theme", 1, 0),
+                new Field("OpacitySlider", "Sidebar.Opacity", 85),
+                new Field("FontScaleSlider", "Sidebar.FontScale", 1.2),
+                new Field("AcrylicCheck", "Sidebar.UseAcrylic", false),
+                new Field("BlurSlider", "Sidebar.BlurAmount", 35),
+                new Field("BackgroundPathBox", "Sidebar.BackgroundImagePath", "/tmp/sidebar-bg.png"),
+                new Field("ViewCombo", "Sidebar.BottomView", 1),
+                new Field("LayoutCombo", "Sidebar.LaunchLayout", 2),
+                new Field("BottomBarCheck", "Sidebar.ShowBottomBar", false)
+            };
+            foreach (var field in sideFields)
+            {
+                Change(Get<Control>(side, field.Name), field.Input);
+            }
+
+            var sideDisk = Read();
+            foreach (var field in sideFields)
+            {
+                CheckField(field, sideDisk, new PocketSidebarSettingsPage());
+            }
+
+            // 恢复默认
+            Click(Get<Button>(side, "ResetButton"));
+            var reset = Read().Sidebar;
+            Require(reset.Width == 340 && reset.FillHeight && reset.LayerMode == 0 && reset.ClassBehavior == 0 &&
+                    reset.Theme == -1 && reset.BottomView == 0 && reset.LaunchLayout == 0 && reset.ShowBottomBar &&
+                    reset.UseAcrylic && Math.Abs(reset.BlurAmount - 60) < 1e-6 && reset.BackgroundImagePath == "" &&
+                    Math.Abs(reset.Opacity - 100) < 1e-6 && Math.Abs(reset.FontScale - 1) < 1e-6,
+                "Sidebar defaults not restored");
+            Console.WriteLine($"Sidebar settings page passed {sideFields.Length} field mappings");
+
             host.Close();
         }
         Console.WriteLine($"Settings audit passed {Pages.Sum(p => p.Length)} field mappings in each layout plus modes, fonts, images, access and timetable rendering");

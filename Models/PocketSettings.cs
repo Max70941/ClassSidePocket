@@ -49,7 +49,11 @@ public class PocketSettings
     /// <summary>
     /// 收起后小方块 / 小图标的边长（DIP）。
     /// </summary>
-    public double CollapsedSize { get; set; } = 62;
+    /// <summary>
+    /// 收起态小方块边长（DIP）。<c>-1</c> = 跟随屏幕分辨率自动（62 DIP 基准按工作区高度等比缩放）。
+    /// 0.12.0.2（BUGS-2026-12-12 #3）：固定 62 在 1080p 上合适，在 4K 一体机（100% 缩放）只占屏幕高度约 1/35。
+    /// </summary>
+    public double CollapsedSize { get; set; } = -1;
 
     /// <summary>
     /// 位置模式：0 = 自由（收起图标拖到哪，展开后窗口就锚在那附近），
@@ -88,7 +92,7 @@ public class PocketSettings
     /// 新安装即为当前最新版（10），跳过全部历史迁移；从 0.9.x 导入的旧文件
     /// 由 SettingsMigrator 逐级升到 10。
     /// </summary>
-    public int ConfigVersion { get; set; } = 10;
+    public int ConfigVersion { get; set; } = 11;
 
     /// <summary>
     /// 当前卡片：0 = 时间，1 = 快捷方式，2 = 控制面板，3 = AI 问答，4 = 通知事项。
@@ -108,6 +112,11 @@ public class PocketSettings
     public TimetableSettings Timetable { get; set; } = new();
 
     /// <summary>
+    /// 值日生名单卡片的显示设置（0.12.0.6 新增）。
+    /// </summary>
+    public DutySettings Duty { get; set; } = new();
+
+    /// <summary>
     /// 呈现模式 key：normal = 普通卡片选择（下拉框切换），swipe = 滑动切换卡片，
     /// multi = 独立窗口，sidebar = 右侧自动收起。
     /// </summary>
@@ -118,6 +127,12 @@ public class PocketSettings
 
     public Dictionary<string, CardPlacement> CardWindows { get; set; } = new();
     public double SidebarWidth { get; set; } = 340;
+
+    /// <summary>
+    /// 侧边栏（独立盒子）的专属设置（0.12.0.4）：上课行为、收回延迟、层级、卡片布局。
+    /// 侧边栏不再读 <see cref="DisplayMode"/> / <see cref="ClassBehavior"/>。
+    /// </summary>
+    public SidebarSettings Sidebar { get; set; } = new();
 
     /// <summary>
     /// 滑动模式的层级渐变（0.10.4-dev 新增）：翻页时新卡带缩放（0.94 → 1.0）与

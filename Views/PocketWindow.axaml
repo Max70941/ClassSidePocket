@@ -63,10 +63,8 @@
 
     <Window.Styles>
         <StyleInclude Source="avares://ClassSidePocket/Views/MotionStyles.axaml"/>
-        <!-- Windows 中文字体经常只有常规和粗体，Medium 仍会匹配到常规字形。 -->
-        <Style Selector="TextBlock, Button, TextBox, CheckBox, ComboBox, ComboBoxItem">
-            <Setter Property="TextElement.FontWeight" Value="SemiBold" />
-        </Style>
+        <!-- 外壳共用样式（0.12.0.4 抽出，侧边栏盒子复用同一份） -->
+        <StyleInclude Source="avares://ClassSidePocket/Views/ShellStyles.axaml"/>
         <!-- 切卡图标不显示选中项，避免宿主的 ComboBox 模板把标题重复绘制在图标下。 -->
         <Style Selector="ComboBox#ModeCombo">
             <Setter Property="Template">
@@ -94,166 +92,12 @@
         <Style Selector="ComboBox#ModeCombo:pointerover /template/ Border#SwitchFace">
             <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
         </Style>
-        <!-- 标题栏与通知菜单 -->
-        <Style Selector="Button.icon">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="Width" Value="30" />
-            <Setter Property="Height" Value="30" />
-            <Setter Property="MinHeight" Value="0" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="FontSize" Value="{DynamicResource SidebarFontNormal}" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Foreground" Value="{DynamicResource SidebarSubtleBrush}" />
-        </Style>
-        <Style Selector="Button.icon:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
-        </Style>
-
-        <Style Selector="Button.icon:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource SidebarPressedBrush}" />
-        </Style>
-        <Style Selector="Border.composer">
-            <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource SidebarBorderBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="6" />
-        </Style>
-        <Style Selector="Border.composer:focus-within">
-            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
-        </Style>
-        <Style Selector="TextBox.compose">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
-            <Setter Property="Padding" Value="6,5" />
-            <Setter Property="FontSize" Value="{DynamicResource SidebarFontNormal}" />
-            <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="MinHeight" Value="32" />
-            <Setter Property="MaxHeight" Value="84" />
-        </Style>
-        <Style Selector="TextBox.compose /template/ TextBlock#PART_Watermark">
-            <Setter Property="Foreground" Value="{DynamicResource SidebarSubtleBrush}" />
-        </Style>
-        <Style Selector="TextBox.compose /template/ Border#PART_BorderElement">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-        </Style>
-        <Style Selector="Button.pill.send">
-            <Setter Property="Width" Value="32" />
-            <Setter Property="Height" Value="32" />
-            <Setter Property="Padding" Value="0" />
-            <Setter Property="CornerRadius" Value="16" />
-        </Style>
-
-        <!-- 卡片 -->
-        <Style Selector="Border.card">
-            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-        </Style>
-        <Style Selector="Border.notice">
-            <Setter Property="Background" Value="Transparent" />
-        </Style>
-        <Style Selector="Border.notice:pointerover">
-            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
-        </Style>
-
-        <!-- 面板卡片：菜单行（模仿托盘右键菜单的观感） -->
-        <Style Selector="Button.menu">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="MinHeight" Value="35" />
-            <Setter Property="Padding" Value="10,0" />
-            <Setter Property="FontSize" Value="{DynamicResource SidebarFontNormal}" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
-        </Style>
-        <Style Selector="Button.menu:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
-        </Style>
-        <Style Selector="Button.menu:pressed /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource SidebarPressedBrush}" />
-        </Style>
-
-        <!-- 次要与主要操作 -->
-        <Style Selector="Button.pill">
-            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
-            <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="BorderBrush" Value="{DynamicResource SidebarBorderBrush}" />
-            <Setter Property="CornerRadius" Value="5" />
-            <Setter Property="MinHeight" Value="30" />
-            <Setter Property="Padding" Value="12,4" />
-            <Setter Property="FontSize" Value="{DynamicResource SidebarFontSmall}" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
-        </Style>
-        <Style Selector="Button.pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
-        </Style>
-
-        <Style Selector="Button.pill.primary">
-            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
-            <Setter Property="BorderBrush" Value="Transparent" />
-        </Style>
-        <Style Selector="Button.pill.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
-            <Setter Property="Opacity" Value="0.88" />
-        </Style>
-        <Style Selector="TextBox">
-            <Setter Property="CornerRadius" Value="5" />
-        </Style>
-
-        <!-- 快捷方式图标 -->
-        <Style Selector="Button.shortcut">
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="MinHeight" Value="80" />
-            <Setter Property="Padding" Value="4" />
-            <Setter Property="Margin" Value="2" />
-            <Setter Property="HorizontalContentAlignment" Value="Center" />
-            <Setter Property="VerticalContentAlignment" Value="Center" />
-            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
-        </Style>
-        <Style Selector="Button.shortcut:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
-        </Style>
-
-        <!-- 弹层里的表单控件 -->
-        <Style Selector="StackPanel#SheetBody Button">
-            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
-            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
-            <Setter Property="BorderBrush" Value="{DynamicResource SidebarBorderBrush}" />
-            <Setter Property="CornerRadius" Value="6" />
-            <Setter Property="MinHeight" Value="30" />
-        </Style>
-        <Style Selector="TextBlock.field">
-            <Setter Property="FontSize" Value="{DynamicResource SidebarFontTiny}" />
-            <Setter Property="Margin" Value="0,2,0,0" />
-            <Setter Property="Foreground" Value="{DynamicResource SidebarSubtleBrush}" />
-        </Style>
-        <Style Selector="TextBox.field">
-            <Setter Property="FontSize" Value="{DynamicResource SidebarFontNormal}" />
-            <Setter Property="MinHeight" Value="30" />
-            <Setter Property="Padding" Value="8,4" />
-        </Style>
     </Window.Styles>
 
     <Grid Name="RootGrid"
           PointerEntered="Root_OnPointerEntered"
-          PointerExited="Root_OnPointerExited">
+          PointerExited="Root_OnPointerExited"
+          PointerPressed="Root_OnPointerPressed">
 
         <!-- ===== 自定义背景图层（会被磨砂处理） ===== -->
         <Border Name="BackgroundImageHost"

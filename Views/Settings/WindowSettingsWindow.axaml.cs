@@ -154,7 +154,9 @@ public partial class WindowSettingsWindow : Window
             if (!ReferenceEquals(focused, CompactHeightBox))
                 CompactHeightBox.Text = Math.Round(settings.CompactHeight * scale).ToString("0");
             if (!ReferenceEquals(focused, CollapsedSizeBox))
-                CollapsedSizeBox.Text = Math.Round(settings.CollapsedSize * scale).ToString("0");
+                CollapsedSizeBox.Text = settings.CollapsedSize > 0
+                    ? Math.Round(settings.CollapsedSize * scale).ToString("0")
+                    : ""; // -1 = 跟随屏幕分辨率自动，留空显示
             if (!ReferenceEquals(focused, SnapTopBox))
                 SnapTopBox.Text = settings.SnapTop >= 0 ? settings.SnapTop.ToString() : "";
             if (!ReferenceEquals(focused, LeftBox))
@@ -189,7 +191,9 @@ public partial class WindowSettingsWindow : Window
         CompactModeCheck.IsChecked = settings.CompactMode;
         CompactWidthBox.Text = Math.Round(settings.CompactWidth * scale).ToString("0");
         CompactHeightBox.Text = Math.Round(settings.CompactHeight * scale).ToString("0");
-        CollapsedSizeBox.Text = Math.Round(settings.CollapsedSize * scale).ToString("0");
+        CollapsedSizeBox.Text = settings.CollapsedSize > 0
+            ? Math.Round(settings.CollapsedSize * scale).ToString("0")
+            : ""; // -1 = 跟随屏幕分辨率自动
 
         LeftBox.Text = settings.Left >= 0 ? settings.Left.ToString() : "";
         TopBox.Text = settings.Top >= 0 ? settings.Top.ToString() : "";
@@ -228,6 +232,8 @@ public partial class WindowSettingsWindow : Window
         var normalHeight = LiveApply.ParseInt(WindowHeightBox.Text, (int)Math.Round(settings.Height * scale));
         var compactWidth = LiveApply.ParseInt(CompactWidthBox.Text, (int)Math.Round(settings.CompactWidth * scale));
         var compactHeight = LiveApply.ParseInt(CompactHeightBox.Text, (int)Math.Round(settings.CompactHeight * scale));
+        var collapsedText = CollapsedSizeBox.Text?.Trim();
+        var collapsedAuto = string.IsNullOrEmpty(collapsedText); // 留空 = 跟随屏幕分辨率自动
         var collapsed = LiveApply.ParseInt(CollapsedSizeBox.Text, (int)Math.Round(settings.CollapsedSize * scale));
 
         settings.Width = Math.Clamp(normalWidth / scale, 240, 1200);
@@ -235,7 +241,7 @@ public partial class WindowSettingsWindow : Window
         settings.CompactMode = CompactModeCheck.IsChecked == true;
         settings.CompactWidth = Math.Clamp(compactWidth / scale, 160, 1200);
         settings.CompactHeight = Math.Clamp(compactHeight / scale, 120, 1600);
-        settings.CollapsedSize = Math.Clamp(collapsed / scale, 36, 160);
+        settings.CollapsedSize = collapsedAuto ? -1 : Math.Clamp(collapsed / scale, 36, 160);
 
         var leftText = LeftBox.Text?.Trim();
         var topText = TopBox.Text?.Trim();

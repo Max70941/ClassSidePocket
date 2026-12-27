@@ -6,9 +6,12 @@ using ClassSidePocket.Cards.Timetable;
 using ClassSidePocket.Oobe;
 using ClassSidePocket.PresentationModes;
 using ClassSidePocket.Services.Ai;
+using ClassSidePocket.Services.Duty;
 using ClassSidePocket.Shell.Bridge;
 using ClassSidePocket.Shell.Drag;
 using ClassSidePocket.Shell.Geometry;
+using ClassSidePocket.Shell.Position;
+using ClassSidePocket.Shell.Sidebar;
 
 var passed = 0;
 var failed = 0;
@@ -385,6 +388,377 @@ T("Incomplete 优先用附带原因", AiIslandBridge.ExplainAgentStatus("Incompl
 var agentEvent = new AiAgentUpdate("ToolStarted", "", "文件搜索", "t1", "桌面", null, null);
 T("AiAgentUpdate 字段保存", agentEvent.Kind == "ToolStarted" && agentEvent.ToolName == "文件搜索"
   && agentEvent.ToolCallId == "t1" && agentEvent.ToolTarget == "桌面" && agentEvent.ApprovalSource is null);
+
+// ============ 流式累积（0.12.0.2，BUGS-2026-12-26 Bug3 思考乱码回归）============
+G("AiStreamAccumulator 流式累积");
+
+{
+    var acc = new AiStreamAccumulator();
+    acc.PushReasoning(null, "我");
+    acc.PushReasoning(null, "在");
+    acc.PushReasoning(null, "想");
+    T("思考增量逐字累积", acc.Thought == "我在想", acc.Thought);
+
+    // alpha.34 回归：Reasoning 属性每帧只给「最新一两个字」，旧实现直接覆盖 → 原地重复单字
+    var acc2 = new AiStreamAccumulator();
+    foreach (var piece in new[] { "我", "在", "想", "什", "么" })
+    {
+        acc2.PushReasoning(piece, piece);
+    }
+    T("Reasoning 属性给增量也不回退", acc2.Thought == "我在想什么", acc2.Thought);
+
+    var acc3 = new AiStreamAccumulator();
+    acc3.PushReasoning("第一段", null);
+    acc3.PushStatus("answering");
+    acc3.PushReasoning(null, "补充");
+    T("answering 不清思考缓冲", acc3.Thought == "第一段补充", acc3.Thought);
+
+    var acc4 = new AiStreamAccumulator();
+    acc4.PushContent(null, "a");
+    acc4.PushContent(null, "b");
+    T("正文 delta 累积", acc4.Text == "ab", acc4.Text);
+
+    acc4.PushContent("全量快照", null);
+    T("正文快照优先覆盖", acc4.Text == "全量快照", acc4.Text);
+
+    acc4.PushStatus("answering");
+    acc4.PushContent(null, "x");
+    acc4.PushStatus("answering"); // 第二个 answering 不应再清
+    acc4.PushContent(null, "y");
+    T("answering 只首次清正文", acc4.Text == "xy", acc4.Text);
+
+    var acc5 = new AiStreamAccumulator();
+    acc5.PushReasoning(null, null);
+    acc5.PushContent(null, null);
+    acc5.PushStatus(null);
+    T("空值不破坏累积", acc5.Text == "" && acc5.Thought == "");
+    T("AnsweringStarted 标志", acc4.AnsweringStarted && !acc5.AnsweringStarted);
+}
+
+// ============ 历史折叠（0.12.0.2，BUGS-2026-12-26 Bug4 直连无上下文）============
+G("AiService 历史折叠");
+
+{
+    var single = new List<(string Role, string Content)> { ("system", "sys"), ("user", "你好") };
+    T("无历史原样返回", AiService.FoldHistoryForSingleTurn(single) == "你好");
+
+    var multi = new List<(string Role, string Content)>
+    {
+        ("system", "sys"),
+        ("user", "我叫小明"),
+        ("assistant", "好的，小明"),
+        ("user", "我叫什么")
+    };
+    var folded = AiService.FoldHistoryForSingleTurn(multi);
+    T("多轮折叠含历史", folded.Contains("我叫小明") && folded.Contains("好的，小明"));
+    T("多轮折叠以当前提问结尾", folded.TrimEnd().EndsWith("我叫什么"));
+    T("system 不进历史", !folded.Contains("sys"));
+
+    T("无 user 返回空",
+      AiService.FoldHistoryForSingleTurn(new List<(string Role, string Content)> { ("system", "s") }) == "");
+
+    // 超长历史从旧到新丢弃
+    var longHistory = new List<(string Role, string Content)> { ("system", "s") };
+    for (var i = 0; i < 20; i++)
+    {
+        longHistory.Add(("user", new string('x', 1000)));
+    }
+
+    longHistory.Add(("user", "最后的问题"));
+    var foldedLong = AiService.FoldHistoryForSingleTurn(longHistory);
+    T("超长历史被裁剪", foldedLong.Length < 8000, foldedLong.Length.ToString());
+    T("裁剪后仍保留当前提问", foldedLong.EndsWith("最后的问题"));
+
+    var withEmpty = new List<(string Role, string Content)>
+    {
+        ("system", "s"), ("user", "  "), ("assistant", "回答"), ("user", "问题")
+    };
+    T("空白历史条目跳过", !AiService.FoldHistoryForSingleTurn(withEmpty).Contains("用户：  "));
+}
+
+// ============ 多窗口摆位闸门（0.12.0.3，BUGS-2026-12-26 Bug1 防线） ============
+{
+    G("多窗口摆位闸门 CardPlacementGuard");
+    var screens = new[]
+    {
+        new PixelRect(0, 0, 1920, 1040),       // 主屏工作区
+        new PixelRect(1920, 0, 1920, 1040)     // 右侧副屏
+    };
+    PixelRect[] none = Array.Empty<PixelRect>();
+
+    // —— 落盘闸门 ——
+    T("启动稳定期内拒写", !CardPlacementGuard.ShouldPersist(new PixelPoint(100, 100), screens, true, false));
+    T("稳定期内拖动收尾可强制落盘",
+        CardPlacementGuard.ShouldPersist(new PixelPoint(100, 100), screens, true, true));
+    T("稳定期后屏内位置放行",
+        CardPlacementGuard.ShouldPersist(new PixelPoint(100, 100), screens, false, false));
+    T("屏外瞬态位置拒写",
+        !CardPlacementGuard.ShouldPersist(new PixelPoint(5000, 5000), screens, false, false));
+    T("副屏位置放行",
+        CardPlacementGuard.ShouldPersist(new PixelPoint(2000, 200), screens, false, false));
+    T("拿不到屏幕信息时放行（无法判定）",
+        CardPlacementGuard.ShouldPersist(new PixelPoint(5000, 5000), none, false, false));
+    T("强制落盘也拦屏外位置",
+        !CardPlacementGuard.ShouldPersist(new PixelPoint(5000, 5000), screens, true, true));
+
+    // —— 存档判废 ——
+    T("正常存档有效", CardPlacementGuard.IsArchiveValid(100, 100, screens, false));
+    T("负坐标判废", !CardPlacementGuard.IsArchiveValid(-1, 100, screens, false));
+    T("无交集判废", !CardPlacementGuard.IsArchiveValid(5000, 5000, screens, false));
+    T("磁吸模式 (0,0) 判废", !CardPlacementGuard.IsArchiveValid(0, 0, screens, true));
+    T("自由模式 (0,0) 保留", CardPlacementGuard.IsArchiveValid(0, 0, screens, false));
+    T("拿不到屏幕信息时只判负坐标", CardPlacementGuard.IsArchiveValid(5000, 5000, none, false));
+    T("拿不到屏幕信息仍判负坐标", !CardPlacementGuard.IsArchiveValid(-8, 0, none, false));
+}
+
+// ============ 侧边栏盒子（0.12.0.4，独立外壳的纯函数） ============
+{
+    G("侧边栏几何 SidebarGeometry");
+    var sbArea = new PixelRect(0, 0, 1920, 1040);
+
+    T("宽度低于下限夹到 240", SidebarGeometry.ClampWidth(100, sbArea, 1) == 240);
+    T("宽度高于上限夹到 720", SidebarGeometry.ClampWidth(900, sbArea, 1) == 720);
+    T("窄屏按可用宽度夹取", Math.Abs(SidebarGeometry.ClampWidth(700, new PixelRect(0, 0, 600, 800), 1) - 600) < 1e-9);
+    T("窄到比下限还窄时仍保底 240", SidebarGeometry.ClampWidth(700, new PixelRect(0, 0, 200, 800), 1) == 240);
+    T("150% 缩放按 DIP 换算可用宽度",
+        Math.Abs(SidebarGeometry.ClampWidth(720, new PixelRect(0, 0, 1200, 800), 1.5) - 720) < 1e-9);
+
+    T("收回态只剩把手宽度", SidebarGeometry.Width(340, 0) == SidebarGeometry.HandleWidth);
+    T("全展开等于完整宽度", SidebarGeometry.Width(340, 1) == 340);
+    T("半展开取中间值", Math.Abs(SidebarGeometry.Width(340, 0.5) - 174) < 1e-9);
+    T("进度越界被钳制", SidebarGeometry.Width(340, -3) == SidebarGeometry.HandleWidth &&
+        SidebarGeometry.Width(340, 7) == 340);
+
+    var sbPos = SidebarGeometry.Position(sbArea, 1, 340);
+    T("永远贴工作区右缘", sbPos.X == sbArea.Right - 340);
+    T("顶部留 8 DIP", sbPos.Y == 8);
+    T("150% 缩放按物理像素贴右缘",
+        SidebarGeometry.Position(sbArea, 1.5, 340).X == sbArea.Right - 510);
+
+    T("高度撑满工作区减上下留白", Math.Abs(SidebarGeometry.Height(sbArea, 1) - 1024) < 1e-9);
+    T("矮屏保底最小高度", SidebarGeometry.Height(new PixelRect(0, 0, 1920, 200), 1) == SidebarGeometry.MinHeight);
+
+    T("贴右缘算碰到", SidebarGeometry.IsNearRightEdge(new PixelPoint(1915, 500), sbArea));
+    T("离右缘远不算", !SidebarGeometry.IsNearRightEdge(new PixelPoint(1800, 500), sbArea));
+    T("右缘但在工作区外不算", !SidebarGeometry.IsNearRightEdge(new PixelPoint(1915, -20), sbArea));
+
+    G("侧边栏策略 SidebarPolicy");
+    T("非上课一律展开",
+        SidebarPolicy.ResolveRestingState(SidebarSettings.ClassKeepHandle, false, false) == SidebarState.Open);
+    T("上课默认保持把手",
+        SidebarPolicy.ResolveRestingState(SidebarSettings.ClassKeepHandle, true, false) == SidebarState.Handle);
+    T("上课完全隐藏",
+        SidebarPolicy.ResolveRestingState(SidebarSettings.ClassHide, true, false) == SidebarState.Hidden);
+    T("上课隐藏但用户唤醒过则展开",
+        SidebarPolicy.ResolveRestingState(SidebarSettings.ClassHide, true, true) == SidebarState.Open);
+    T("上课不受影响",
+        SidebarPolicy.ResolveRestingState(SidebarSettings.ClassIgnore, true, false) == SidebarState.Open);
+    T("越界的上课行为按夹取处理（负数→保持把手，越大→不受影响）",
+        SidebarPolicy.ResolveRestingState(-5, true, false) == SidebarState.Handle &&
+        SidebarPolicy.ResolveRestingState(99, true, false) == SidebarState.Open);
+
+    T("指针在窗口内不收回", !SidebarPolicy.ShouldAutoClose(true, false));
+    T("忙碌时不收回", !SidebarPolicy.ShouldAutoClose(false, true));
+    T("离开且空闲才收回", SidebarPolicy.ShouldAutoClose(false, false));
+
+    T("关掉浮起开关后一律不浮", !SidebarPolicy.ShouldRaise(false, true, true));
+    T("碰到右缘浮起", SidebarPolicy.ShouldRaise(true, true, false));
+    T("指针在侧边栏里浮起", SidebarPolicy.ShouldRaise(true, false, true));
+    T("都不到则不浮", !SidebarPolicy.ShouldRaise(true, false, false));
+
+    T("收回延迟非法值回落 850", SidebarPolicy.NormalizeAutoCloseDelay(0) == 850 &&
+        SidebarPolicy.NormalizeAutoCloseDelay(-5) == 850);
+    T("收回延迟夹在 200~10000",
+        SidebarPolicy.NormalizeAutoCloseDelay(10) == 200 && SidebarPolicy.NormalizeAutoCloseDelay(99999) == 10000);
+
+    var sbAvailable = new[] { "time", "shortcuts", "panel", "ai", "notices", "timetable" };
+    var sbOrder = new[] { "panel", "time", "notices" };
+
+    var sbResolved = SidebarPolicy.ResolveCards(sbAvailable, sbOrder, Array.Empty<string>());
+    T("存档顺序优先", sbResolved.Take(3).SequenceEqual(sbOrder));
+    T("新卡片补到末尾", sbResolved.Count == sbAvailable.Length && sbResolved[^1] == "timetable");
+    T("已拿掉的不出现",
+        !SidebarPolicy.ResolveCards(sbAvailable, sbOrder, new[] { "time", "notices" }).Contains("time"));
+    T("存档里的陌生 id 被忽略",
+        SidebarPolicy.ResolveCards(sbAvailable, new[] { "ghost", "time" }, Array.Empty<string>())[0] == "time");
+    T("存档顺序重复只留一个",
+        SidebarPolicy.ResolveCards(sbAvailable, new[] { "time", "time" }, Array.Empty<string>()).Count(id => id == "time") == 1);
+
+    T("默认展开前两张",
+        SidebarPolicy.ResolveExpanded(sbResolved, Array.Empty<string>()).SequenceEqual(new[] { "panel", "time" }));
+    T("存档展开按侧边栏顺序输出",
+        SidebarPolicy.ResolveExpanded(sbResolved, new[] { "time", "panel" }).SequenceEqual(new[] { "panel", "time" }));
+    T("存档展开里已不存在的卡被忽略",
+        SidebarPolicy.ResolveExpanded(sbResolved, new[] { "ghost" }).Count == 0);
+
+    T("切换卡片挑还没放进去的",
+        SidebarPolicy.NextCardId("panel", sbAvailable, sbResolved, Array.Empty<string>()) == null ||
+        !sbResolved.Contains(SidebarPolicy.NextCardId("panel", sbAvailable, sbResolved, Array.Empty<string>())!));
+    T("切走一张后能换到它",
+        SidebarPolicy.NextCardId("panel", sbAvailable, new[] { "panel", "time", "notices" }, Array.Empty<string>()) == "shortcuts");
+    T("已拿掉的不参与切换",
+        SidebarPolicy.NextCardId("panel", sbAvailable, new[] { "panel" }, new[] { "shortcuts" }) == "time");
+    T("全部占满时无可切换",
+        SidebarPolicy.NextCardId("panel", sbAvailable, sbAvailable, Array.Empty<string>()) == null);
+
+    var sbSettings = new SidebarSettings { CardOrder = { "time", "panel" }, ExpandedCards = { "time" } };
+    SidebarPolicy.RemoveCard(sbSettings, "time");
+    T("拿掉后从顺序与展开里消失",
+        !sbSettings.CardOrder.Contains("time") && !sbSettings.ExpandedCards.Contains("time"));
+    T("拿掉会被记住", sbSettings.RemovedCards.Contains("time"));
+    SidebarPolicy.RemoveCard(sbSettings, "time");
+    T("重复拿掉不重复记", sbSettings.RemovedCards.Count(x => x == "time") == 1);
+    SidebarPolicy.RestoreCard(sbSettings, "time");
+    T("控制台可加回", !sbSettings.RemovedCards.Contains("time") && sbSettings.CardOrder.Contains("time"));
+    SidebarPolicy.ResetLayout(sbSettings);
+    T("恢复默认布局清空三项",
+        sbSettings.CardOrder.Count == 0 && sbSettings.ExpandedCards.Count == 0 && sbSettings.RemovedCards.Count == 0);
+}
+
+// ============ 侧边栏专属设置（0.12.0.5） ============
+{
+    G("侧边栏选项 SidebarOptions");
+    T("宽度夹取", SidebarOptions.NormalizeWidth(100) == 240 && SidebarOptions.NormalizeWidth(900) == 720);
+    T("宽度非法值回落 340", SidebarOptions.NormalizeWidth(double.NaN) == 340);
+    T("高度夹取", SidebarOptions.NormalizeHeight(100) == SidebarGeometry.MinHeight &&
+        SidebarOptions.NormalizeHeight(99999) == 2400);
+    T("留白夹取", SidebarOptions.NormalizeMargin(-5) == 0 && SidebarOptions.NormalizeMargin(999) == 160);
+    T("圆角夹取", SidebarOptions.NormalizeCornerRadius(-1) == 0 && SidebarOptions.NormalizeCornerRadius(99) == 28);
+    T("不透明度夹取", SidebarOptions.NormalizeOpacity(5) == 20 && SidebarOptions.NormalizeOpacity(150) == 100);
+    T("字号缩放夹取", Math.Abs(SidebarOptions.NormalizeFontScale(0.2) - 0.8) < 1e-9 &&
+        Math.Abs(SidebarOptions.NormalizeFontScale(9) - 1.4) < 1e-9);
+    T("主题 / 层级 / 视图 / 排列夹取",
+        SidebarOptions.NormalizeTheme(-9) == -1 && SidebarOptions.NormalizeTheme(9) == 2 &&
+        SidebarOptions.NormalizeLayer(-1) == 0 && SidebarOptions.NormalizeLayer(9) == 3 &&
+        SidebarOptions.NormalizeView(9) == 1 && SidebarOptions.NormalizeLayout(9) == 2);
+
+    T("普通模式可与侧边栏共存",
+        SidebarOptions.ResolveShells("normal", true) == (true, true));
+    T("卡包模式可与侧边栏共存",
+        SidebarOptions.ResolveShells("swipe", true) == (true, true));
+    T("窗口模式独占侧边栏",
+        SidebarOptions.ResolveShells("multi", true) == (true, false));
+    T("没开侧边栏就只有主窗口",
+        SidebarOptions.ResolveShells("normal", false) == (true, false));
+
+    T("旧存档：侧边栏模式 → 普通模式 + 开关打开",
+        SidebarOptions.MigrateMode("sidebar", false) == ("normal", true));
+    T("旧存档：其它模式保持不变",
+        SidebarOptions.MigrateMode("swipe", false) == ("swipe", false));
+    T("旧存档：未知模式回落普通",
+        SidebarOptions.MigrateMode("ghost", true) == ("normal", true));
+
+    var sbArea2 = new PixelRect(0, 0, 1920, 1040);
+    T("撑满高度扣掉上下留白",
+        Math.Abs(SidebarOptions.Height(sbArea2, 1, true, 720, 8, 8) - 1024) < 1e-9);
+    T("自定义高度在可用范围内生效",
+        Math.Abs(SidebarOptions.Height(sbArea2, 1, false, 700, 8, 8) - 700) < 1e-9);
+    T("自定义高度不会超出工作区",
+        Math.Abs(SidebarOptions.Height(sbArea2, 1, false, 5000, 8, 8) - 1024) < 1e-9);
+    T("留白加大后高度变矮",
+        Math.Abs(SidebarOptions.Height(sbArea2, 1, true, 720, 40, 40) - 960) < 1e-9);
+    T("顶端位置 = 工作区顶 + 上留白", SidebarOptions.Top(sbArea2, 1.5, 8) == 12);
+
+    var sbSettings2 = new SidebarSettings
+    {
+        Width = 500, FillHeight = false, Height = 900, TopMargin = 30, BottomMargin = 40,
+        CornerRadius = 20, Opacity = 60, Theme = 1, FontScale = 1.2, LayerMode = 3,
+        ClassBehavior = SidebarSettings.ClassHide, AutoCloseDelayMs = 2000, RaiseOnEdgeHover = false,
+        BottomView = SidebarOptions.ViewLaunchpad, LaunchLayout = SidebarOptions.LayoutGrid,
+        ShowBottomBar = false, Enabled = true
+    };
+    sbSettings2.CardOrder.Add("time");
+    SidebarOptions.ResetAll(sbSettings2);
+    T("恢复默认：尺寸 / 层级 / 外观 / 上课全部回默认",
+        sbSettings2.Width == 340 && sbSettings2.FillHeight && sbSettings2.Height == 720 &&
+        sbSettings2.TopMargin == SidebarGeometry.VerticalMargin &&
+        sbSettings2.BottomMargin == SidebarGeometry.VerticalMargin &&
+        sbSettings2.CornerRadius == 8 && Math.Abs(sbSettings2.Opacity - 100) < 1e-9 &&
+        sbSettings2.Theme == -1 && Math.Abs(sbSettings2.FontScale - 1) < 1e-9 &&
+        sbSettings2.LayerMode == 0 && sbSettings2.ClassBehavior == SidebarSettings.ClassKeepHandle &&
+        sbSettings2.AutoCloseDelayMs == 850 && sbSettings2.RaiseOnEdgeHover);
+    T("恢复默认：底部视图与排列回默认",
+        sbSettings2.BottomView == SidebarOptions.ViewConsole &&
+        sbSettings2.LaunchLayout == SidebarOptions.LayoutRows && sbSettings2.ShowBottomBar);
+    T("恢复默认：卡片布局清空", sbSettings2.CardOrder.Count == 0);
+    T("恢复默认：总开关保持不动", sbSettings2.Enabled);
+}
+
+// ============ 侧边栏弹簧动画（0.12.0.6） ============
+{
+    G("侧边栏弹簧 SidebarSpring");
+    var sp0 = SidebarSpring.Evaluate(0, 1, 0, 0);
+    T("t=0 时位置与速度不变", sp0.Position == 0 && sp0.Velocity == 0);
+
+    var sp1 = SidebarSpring.Evaluate(0, 1, 0, 0.05);
+    T("起步阶段向目标靠近", sp1.Position > 0 && sp1.Position < 1);
+    T("起步阶段速度为正", sp1.Velocity > 0);
+
+    var sp2 = SidebarSpring.Evaluate(0, 1, 0, 0.5);
+    T("0.5 秒后基本到位", Math.Abs(sp2.Position - 1) < 0.02);
+    T("0.5 秒后速度很小", Math.Abs(sp2.Velocity) < 0.2);
+    T("足够久之后停稳", SidebarSpring.IsSettled(
+        SidebarSpring.Evaluate(0, 1, 0, 3).Position,
+        SidebarSpring.Evaluate(0, 1, 0, 3).Velocity, 1));
+
+    T("中途不会掉帧跳变（帧率无关）",
+        Math.Abs(SidebarSpring.Evaluate(0, 1, 0, 0.20).Position -
+                 SidebarSpring.Evaluate(0, 1, 0, 0.21).Position) < 0.08);
+
+    var peak = 0.0;
+    for (var ms = 0; ms <= 600; ms += 5)
+    {
+        peak = Math.Max(peak, SidebarSpring.Evaluate(0, 1, 0, ms / 1000.0).Position);
+    }
+
+    T("带一点过冲（弹簧感）", peak > 1.0 && peak < 1.08);
+
+    T("向下收同样成立",
+        SidebarSpring.Evaluate(1, 0, 0, 0.05).Position < 1 &&
+        SidebarSpring.Evaluate(1, 0, 0, 0.5).Position < 0.02);
+
+    T("负时间按未开始处理",
+        SidebarSpring.Evaluate(0.3, 1, 0, -1) == (0.3, 0));
+
+    T("未到位不算停稳", !SidebarSpring.IsSettled(0.9, 0.5, 1));
+    T("位置贴近但还在动也不算停稳", !SidebarSpring.IsSettled(0.9999, 0.5, 1));
+    T("到位且静止算停稳", SidebarSpring.IsSettled(0.9999, 0.0001, 1));
+
+    T("显示进度夹在 0~1（过冲不拉宽窗口）",
+        SidebarSpring.ToProgress(1.05) == 1 && SidebarSpring.ToProgress(-0.2) == 0);
+}
+
+// ============ DutyIsland 轮换推演（0.12.0.6，纯函数）============
+G("DutyIsland 轮换推演 ComputeRollIndex");
+
+{
+    var mon = new DateOnly(2026, 12, 21);   // 周一
+    var fri = new DateOnly(2026, 12, 18);   // 周五
+
+    T("无轮换项 → 索引不变",
+        DutyIslandBridge.ComputeRollIndex(mon, 2, mon.AddDays(-1), 0, 1, true, false) == 2);
+    T("目标=基准日 → 不变",
+        DutyIslandBridge.ComputeRollIndex(mon, 3, mon, 3, 1, true, false) == 3);
+    T("目标在过去 → 不变",
+        DutyIslandBridge.ComputeRollIndex(mon.AddDays(-1), 3, mon, 5, 1, true, false) == 3);
+
+    T("每天轮换 +1 天 → +1",
+        DutyIslandBridge.ComputeRollIndex(mon.AddDays(1), 0, mon, 5, 1, true, false) == 1);
+    T("跳周末：周五→周一 只 +1（跳过周六日）",
+        DutyIslandBridge.ComputeRollIndex(fri.AddDays(3), 0, fri, 5, 1, true, true) == 1);
+    T("两天一组：+2 天 → +1",
+        DutyIslandBridge.ComputeRollIndex(mon.AddDays(2), 0, mon, 5, 2, true, false) == 1);
+
+    T("非逐日：未超间隔 → 不变",
+        DutyIslandBridge.ComputeRollIndex(mon.AddDays(1), 0, mon, 5, 2, false, false) == 0);
+    T("非逐日：超过间隔 → +1",
+        DutyIslandBridge.ComputeRollIndex(mon.AddDays(3), 0, mon, 5, 2, false, false) == 1);
+    T("非逐日：目标在周末且跳周末 → 不变",
+        DutyIslandBridge.ComputeRollIndex(new DateOnly(2026, 12, 20), 0, fri, 5, 1, false, true) == 0);
+
+    T("取模回绕：末组 +1 → 0",
+        DutyIslandBridge.ComputeRollIndex(mon.AddDays(1), 4, mon, 5, 1, true, false) == 0);
+}
 
 // ============ 结果 ============
 Console.WriteLine();

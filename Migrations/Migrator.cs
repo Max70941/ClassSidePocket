@@ -205,6 +205,19 @@ public static class SettingsMigrator
 
             settings.ConfigVersion = 10;
         }
+
+        if (settings.ConfigVersion < 11)
+        {
+            // 0.12.0.2（BUGS-2026-12-12 #3）：收起图标大小引入 -1 = 跟随屏幕分辨率。
+            // 老存档里的 62 是旧默认值（非用户手动值），迁移成 -1 让 4K 一体机也自动适配；
+            // 其它数值视为用户意图，保留不动。
+            if (System.Math.Abs(settings.CollapsedSize - 62) < 0.01)
+            {
+                settings.CollapsedSize = -1;
+            }
+
+            settings.ConfigVersion = 11;
+        }
     }
 
     /// <summary>

@@ -1,0 +1,10 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="ClassSidePocket.Cards.DutyCard">
+    <!-- 值日生名单卡：标题 / 空态 / 岗位列表 / 明天预览均由 code-behind 动态构建，axaml 只提供滚动容器 -->
+    <ScrollViewer Margin="8,4,8,12"
+                  VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Name="Host" />
+    </ScrollViewer>
+</UserControl>

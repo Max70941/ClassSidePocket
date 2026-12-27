@@ -174,7 +174,7 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             : "normal";
         _slotCurrent = (Rect[])ModeLayouts[_shownMode].Clone();
 
-        SidebarWidthSlider.Value = settings.SidebarWidth;
+        SidebarToggle.IsChecked = settings.Sidebar.Enabled;
         UpdateModeFields(settings.PresentationModeKey);
         ThemeCombo.SelectedIndex = (int)appearance.Theme;
         AcrylicCheck.IsChecked = appearance.UseAcrylic;
@@ -312,9 +312,8 @@ public partial class PocketMainSettingsPage : SettingsPageBase
             ? ""
             : selectedFont;
         typography.FontSize = FontSizeSlider.Value;
-        settings.SidebarWidth = SidebarWidthSlider.Value;
+        // 侧边栏的细节设置在「侧边栏设置」页里（总开关在模式卡片上）
         UpdateModeFields(settings.PresentationModeKey);
-        if (settings.PresentationModeKey == "sidebar") plugin.ApplyWindowMetrics(true);
         _inkSave.Stop();
         UpdateSummaries(settings);
 
@@ -587,11 +586,11 @@ public partial class PocketMainSettingsPage : SettingsPageBase
     {
         ModeSection.Summary = key switch
         {
-            "multi" => "窗口模式", "sidebar" => "侧边栏模式", "swipe" => "卡包模式", _ => "普通模式"
+            "multi" => "窗口模式", "swipe" => "卡包模式", _ => "普通模式"
         };
-        SidebarOptions.IsVisible = key == "sidebar";
         SwipeOptions.IsVisible = key == "swipe";
-        SidebarWidthText.Text = SidebarWidthSlider.Value.ToString("0");
+        // 窗口模式独占：选它时侧边栏开关置灰并自动关掉
+        SidebarToggle.IsEnabled = key != "multi";
     }
 
     private void SelectModeRadio(string key)
@@ -600,10 +599,45 @@ public partial class PocketMainSettingsPage : SettingsPageBase
         {
             "swipe" => ModeSwipeRadio,
             "multi" => ModeMultiRadio,
-            "sidebar" => ModeSidebarRadio,
             _ => ModeNormalRadio
         };
         radio.IsChecked = true;
+    }
+
+    /// <summary>
+    /// 侧边栏总开关：可与普通 / 卡包模式同时开着；窗口模式独占（此时开关置灰）。
+    /// </summary>
+    private void SidebarToggle_OnChanged(object? sender, RoutedEventArgs e)
+    {
+        if (_loading || _syncingMode)
+        {
+            return;
+        }
+
+        var plugin = PocketPlugin.Current;
+        var settings = Settings;
+        if (plugin is null || settings is null)
+        {
+            return;
+        }
+
+        var want = SidebarToggle.IsChecked == true;
+        if (want == settings.Sidebar.Enabled)
+        {
+            return; // 模式切换时连带改了开关，不要重复保存
+        }
+
+        if (want && settings.PresentationModeKey == "multi")
+        {
+            SidebarToggle.IsChecked = false;
+            SaveStatusText.Text = "窗口模式独占侧边栏：请先切到普通或卡包模式";
+            return;
+        }
+
+        settings.Sidebar.Enabled = want;
+        plugin.SaveSettings();
+        plugin.ApplyPresentationMode();
+        SaveStatusText.Text = want ? "侧边栏已开启（细节在「侧边栏设置」页）" : "侧边栏已关闭";
     }
 
     /// <summary>
@@ -630,14 +664,20 @@ public partial class PocketMainSettingsPage : SettingsPageBase
 
         if (!ModeLayouts.ContainsKey(key)) return;
         settings.PresentationModeKey = key;
+        if (key == "multi" && settings.Sidebar.Enabled)
+        {
+            // 窗口模式独占：自动关掉侧边栏
+            settings.Sidebar.Enabled = false;
+            SidebarToggle.IsChecked = false;
+        }
+
         UpdateModeFields(key);
         plugin.SaveSettings();
         plugin.ApplyPresentationMode();
         SaveStatusText.Text = key switch
         {
             "swipe" => "已切换到卡包模式",
-            "multi" => "已切换到窗口模式",
-            "sidebar" => "已切换到侧边栏模式",
+            "multi" => "已切换到窗口模式（侧边栏已自动关闭）",
             _ => "已切换到普通模式"
         };
         PlayModeAnimation(key);

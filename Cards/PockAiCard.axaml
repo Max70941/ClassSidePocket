@@ -1,6 +1,37 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ClassSidePocket.Cards.PockAiCard">
+    <UserControl.Styles>
+        <!-- 0.12.0.3：卡片级渲染（无头验证、嵌入非 PocketWindow 宿主）拿不到 Views/PocketWindow.axaml 里
+             Window.Styles 的 Button.pill / .pill.primary——原先「解锁」「发送」等主按钮在卡片级渲染下
+             会退化成深底深字。这里自带一份与窗口完全一致的定义，保证任何宿主下都是强调色底 + OnAccentBrush 字。
+             ⚠️ 改动窗口里的 pill 样式时记得同步这里（两份定义必须一致）。 -->
+        <Style Selector="Button.pill">
+            <Setter Property="Background" Value="{DynamicResource CardBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="BorderBrush" Value="{DynamicResource SidebarBorderBrush}" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="12,4" />
+            <Setter Property="FontSize" Value="{DynamicResource SidebarFontSmall}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarForegroundBrush}" />
+        </Style>
+        <Style Selector="Button.pill:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+        </Style>
+        <Style Selector="Button.pill.primary">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.pill.primary:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource OnAccentBrush}" />
+            <Setter Property="Opacity" Value="0.88" />
+        </Style>
+    </UserControl.Styles>
     <!-- PockAi 问答（0.11.0.0-dev.1）：AIIsland 2.0+ 深度联动的新 AI 卡。
          隐藏卡：默认不在卡片菜单；设置开开关 + 数据源切 AIIsland API 后替换传统 AI 问答。 -->
     <Grid RowDefinitions="Auto,*,Auto" Margin="12,2,12,10">
@@ -141,7 +172,9 @@
                              HorizontalContentAlignment="Center"
                              Watermark="••••••"
                              KeyDown="AiPinBox_OnKeyDown" />
-                    <Button Name="AiUnlockButton" Content="解锁"
+                    <!-- 0.12.0.3：补 pill primary 样式类——原先无类，深色主题下继承到深色前景，
+                         与锁定面板的深色底叠在一起几乎看不清「解锁」二字。 -->
+                    <Button Name="AiUnlockButton" Content="解锁" Classes="pill primary"
                             HorizontalAlignment="Stretch"
                             Click="AiUnlock_OnClick" />
                     <TextBlock Name="AiLockErrorText" Text=""

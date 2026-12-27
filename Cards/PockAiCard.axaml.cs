@@ -62,6 +62,15 @@ public partial class PockAiCard : UserControl, ICard
     private bool _busy;
     private bool _scaled;
 
+    /// <summary>
+    /// AI 卡字号 = 窗口级资源 × FontScale（0.12.0.2，BUGS-2026-12-12 #5）；放大态再 ×1.1。
+    /// 只影响本卡——时间 / 通知 / 课表卡走窗口级字号，不受牵连。
+    /// </summary>
+    private double AiFont(string key) => Math.Round(_ctx.GetFontSize(key) * AiFontScale, 1);
+
+    private double AiFontScale =>
+        Math.Clamp(_ctx.Plugin.Settings.Ai.FontScale, 0.85, 1.35) * (_scaled ? 1.1 : 1.0);
+
     /// <summary>正在进行的请求，用来实现「停止」。</summary>
     private CancellationTokenSource? _aiCts;
 
@@ -839,6 +848,16 @@ public partial class PockAiCard : UserControl, ICard
         public double ThinkSeconds;
         public bool Finished;
 
+        /// <summary>Markdown 代码块字号（0.12.0.2，BUGS-2026-12-12 #5）：由外层按 FontScale 传入。</summary>
+        public double CodeFontSize = 11;
+
+        /// <summary>
+        /// answering 首次进入只处理一次（0.12.0.2，BUGS-2026-12-26 Bug3）。
+        /// 旧实现每个 answering 增量都清空思考文本并隐藏面板，而桥接此时输出的是「最新一两个字」，
+        /// 叠加后表现为思考区原地重复单字的乱码；现在桥接保证全量、这里也不再清思考。
+        /// </summary>
+        private bool _answeringSeen;
+
         private readonly Action _scrollToEnd;
         private readonly IBrush _subtle;
         private readonly Dictionary<string, TextBlock> _toolLines = new();
@@ -852,11 +871,12 @@ public partial class PockAiCard : UserControl, ICard
         /// <summary>流式增量：思考过程实时更新，首个正文到达时定格「已思考 N 秒」。</summary>
         public void ApplyProgress(AiStreamProgress progress, Stopwatch stopwatch)
         {
-            if (progress.Status == "answering")
+            // 0.12.0.2（BUGS-2026-12-26 Bug3）：answering 只在首次进入时重置正文缓冲；
+            // 思考文本不再清空、不再隐藏面板——桥接层已保证输出全量累积文本。
+            if (progress.Status == "answering" && !_answeringSeen)
             {
+                _answeringSeen = true;
                 ContentBlock.Text = Content = "";
-                ThinkBody.Text = Reasoning = "";
-                ThinkPanel.IsVisible = false;
                 ThinkSeconds = 0;
             }
             if (progress.Status == "searching") ContentBlock.Text = "正在联网搜索…";
@@ -866,7 +886,7 @@ public partial class PockAiCard : UserControl, ICard
                 ThinkPanel.IsVisible = true;
                 ThinkBody.Text = Reasoning;
 
-                if (Content.Length == 0)
+                if (Content.Length == 0 && !_answeringSeen)
                 {
                     ThinkHeader.Text = $"思考中… {stopwatch.Elapsed.TotalSeconds:0.0}s";
                 }
@@ -880,6 +900,8 @@ public partial class PockAiCard : UserControl, ICard
                     if (Reasoning.Length > 0)
                     {
                         ThinkHeader.Text = $"已思考 {ThinkSeconds:0.0}s · 点此展开";
+                        // 正文开始后折叠思考正文（标题可点开），替代旧实现「answering 隐藏整个面板」。
+                        ThinkBody.IsVisible = false;
                     }
                 }
 
@@ -1068,7 +1090,7 @@ public partial class PockAiCard : UserControl, ICard
             if (renderMarkdown && !string.IsNullOrWhiteSpace(content))
             {
                 var foreground = ContentBlock.Foreground ?? Brushes.Black;
-                AiMarkdown.Build(ContentBlock, content, foreground);
+                AiMarkdown.Build(ContentBlock, content, foreground, CodeFontSize);
             }
 
             _scrollToEnd();
@@ -1185,7 +1207,7 @@ public partial class PockAiCard : UserControl, ICard
 
         var contentBlock = new TextBlock
         {
-            FontSize = _ctx.GetFontSize("SidebarFontNormal"),
+            FontSize = AiFont("SidebarFontNormal"),
             TextWrapping = TextWrapping.Wrap,
             Foreground = _ctx.GetBrush("SidebarForegroundBrush")
         };
@@ -1204,7 +1226,8 @@ public partial class PockAiCard : UserControl, ICard
             ThinkHeader = thinkHeader,
             ThinkBody = thinkBody,
             ContentBlock = contentBlock,
-            ToolPanel = toolPanel
+            ToolPanel = toolPanel,
+            CodeFontSize = AiFont("SidebarFontSmall")
         };
 
         var root = new Border
@@ -1230,7 +1253,7 @@ public partial class PockAiCard : UserControl, ICard
         var block = new TextBlock
         {
             Text = text,
-            FontSize = _ctx.GetFontSize("SidebarFontNormal"),
+            FontSize = AiFont("SidebarFontNormal"),
             TextWrapping = TextWrapping.Wrap,
             Foreground = _ctx.GetBrush("OnAccentBrush")
         };

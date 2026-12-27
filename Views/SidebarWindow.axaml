@@ -1,0 +1,231 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="ClassSidePocket.Views.SidebarWindow"
+        Title="ClassSidePocket 侧边栏"
+        Width="340"
+        Height="600"
+        MinWidth="8"
+        MinHeight="260"
+        FontSize="{DynamicResource SidebarFontLarge}"
+        FontWeight="SemiBold"
+        SystemDecorations="None"
+        CanResize="False"
+        ShowInTaskbar="False"
+        Topmost="False"
+        WindowStartupLocation="Manual"
+        Background="Transparent"
+        TransparencyLevelHint="Transparent">
+
+    <!-- 资源与主窗口保持同一套（主题画刷 + 字号），卡片在两种外壳里长得一样。
+         这里刻意不复用主窗口的 ResourceDictionary：外壳之间要能各自独立改配色。 -->
+    <Window.Resources>
+        <ResourceDictionary>
+            <CornerRadius x:Key="PanelRadius">8</CornerRadius>
+            <x:Double x:Key="SidebarFontLarge">14</x:Double>
+            <x:Double x:Key="SidebarFontGreeting">21</x:Double>
+            <x:Double x:Key="SidebarFontNormal">13</x:Double>
+            <x:Double x:Key="SidebarFontSmall">12</x:Double>
+            <x:Double x:Key="SidebarFontTiny">11</x:Double>
+            <x:Double x:Key="SidebarFontClock">11</x:Double>
+            <x:Double x:Key="SidebarFontClockTime">34</x:Double>
+            <x:Double x:Key="SidebarFontClockDate">13</x:Double>
+            <x:Double x:Key="SidebarFontClockWeather">12</x:Double>
+
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#FAF9F7" />
+                    <SolidColorBrush x:Key="SidebarBorderBrush" Color="#25000000" />
+                    <SolidColorBrush x:Key="SidebarForegroundBrush" Color="#F5101010" />
+                    <SolidColorBrush x:Key="SidebarSubtleBrush" Color="#CF101010" />
+                    <SolidColorBrush x:Key="SidebarHoverBrush" Color="#14000000" />
+                    <SolidColorBrush x:Key="SidebarPressedBrush" Color="#22000000" />
+                    <SolidColorBrush x:Key="CardBrush" Color="#58FFFFFF" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="#0067C0" />
+                    <SolidColorBrush x:Key="OnAccentBrush" Color="White" />
+                    <SolidColorBrush x:Key="CardStrokeBrush" Color="#10000000" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="SidebarBackgroundBrush" Color="#171B21" />
+                    <SolidColorBrush x:Key="SidebarBorderBrush" Color="#2AFFFFFF" />
+                    <SolidColorBrush x:Key="SidebarForegroundBrush" Color="#F2FFFFFF" />
+                    <SolidColorBrush x:Key="SidebarSubtleBrush" Color="#E0FFFFFF" />
+                    <SolidColorBrush x:Key="SidebarHoverBrush" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="SidebarPressedBrush" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="CardBrush" Color="#19FFFFFF" />
+                    <SolidColorBrush x:Key="AccentBrush" Color="#60CDFF" />
+                    <SolidColorBrush x:Key="OnAccentBrush" Color="#101010" />
+                    <SolidColorBrush x:Key="CardStrokeBrush" Color="#15FFFFFF" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Window.Styles>
+        <StyleInclude Source="avares://ClassSidePocket/Views/MotionStyles.axaml"/>
+        <StyleInclude Source="avares://ClassSidePocket/Views/ShellStyles.axaml"/>
+
+        <!-- 卡片表头的小按钮（折叠 / 切换卡片 / 删除），比主窗口标题栏的更紧凑 -->
+        <Style Selector="Button.slot">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Width" Value="26" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="MinHeight" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource SidebarSubtleBrush}" />
+        </Style>
+        <Style Selector="Button.slot:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarHoverBrush}" />
+        </Style>
+        <Style Selector="Button.slot:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource SidebarPressedBrush}" />
+        </Style>
+        <Style Selector="Button.slot:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Opacity" Value="0.35" />
+        </Style>
+    </Window.Styles>
+
+    <Grid Name="RootGrid"
+          PointerEntered="Root_OnPointerEntered"
+          PointerExited="Root_OnPointerExited"
+          PointerPressed="Root_OnPointerPressed">
+
+        <!-- ===== 侧边栏盒子：底层独立，上层挂卡片 ===== -->
+        <Border Name="BoxRoot"
+                HorizontalAlignment="Left"
+                Background="{DynamicResource SidebarBackgroundBrush}"
+                BorderBrush="{DynamicResource SidebarBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{StaticResource PanelRadius}"
+                ClipToBounds="True">
+            <Grid RowDefinitions="Auto,*,Auto">
+
+                <!-- ===== 侧边栏自己的背景图层（与卡片的背景图各存各的） ===== -->
+                <Border Grid.Row="0" Grid.RowSpan="3" Name="SidebarImageHost"
+                        IsVisible="False" IsHitTestVisible="False">
+                    <Image Name="SidebarImage" Stretch="UniformToFill" Margin="-36" />
+                </Border>
+
+                <!-- 顶部：标题 + 收回 -->
+                <Grid Grid.Row="0" Name="HeaderBar" Height="40" ColumnDefinitions="*,Auto" Margin="12,6,6,0">
+                    <TextBlock Name="HeaderTitle" Text="侧边栏" VerticalAlignment="Center"
+                               FontSize="{DynamicResource SidebarFontLarge}" FontWeight="Bold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource SidebarForegroundBrush}" />
+                    <Button Grid.Column="1" Name="CollapseButton" Classes="icon" Click="Collapse_OnClick"
+                            AutomationProperties.Name="收回侧边栏" ToolTip.Tip="收回侧边栏">
+                        <PathIcon Width="16" Height="16" Data="M6 13h12v-2H6v2z"
+                                  Foreground="{DynamicResource SidebarForegroundBrush}" />
+                    </Button>
+                </Grid>
+
+                <!-- 卡片区：每张卡一个槽位（表头 + 内容），由代码按设置拼出来 -->
+                <ScrollViewer Grid.Row="1" Name="CardsScroll" Margin="10,6,10,6"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Name="CardStack" Spacing="8" />
+                </ScrollViewer>
+
+                <!-- ===== 底部：控制台 / 启动台（可切换），由代码按设置拼出来 ===== -->
+                <Border Grid.Row="2" Name="ConsolePanel" Classes="card" Margin="10,0,10,8" Padding="10,8">
+                    <StackPanel Spacing="6">
+                        <Grid ColumnDefinitions="*,Auto,Auto">
+                            <TextBlock Name="BottomTitle" Text="控制台" VerticalAlignment="Center"
+                                       FontSize="{DynamicResource SidebarFontSmall}"
+                                       Foreground="{DynamicResource SidebarSubtleBrush}" />
+                            <Button Grid.Column="1" Name="MoreButton" Classes="slot" Click="More_OnClick"
+                                    AutomationProperties.Name="启动台设置" ToolTip.Tip="启动台设置">
+                                <PathIcon Width="16" Height="16" Data="M6 10c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm12 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm-6 0c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"
+                                          Foreground="{DynamicResource SidebarSubtleBrush}" />
+                            </Button>
+                            <Button Grid.Column="2" Name="SwitchViewButton" Classes="slot" Click="SwitchView_OnClick"
+                                    AutomationProperties.Name="切换控制台 / 启动台" ToolTip.Tip="切换控制台 / 启动台">
+                                <PathIcon Width="16" Height="16" Data="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"
+                                          Foreground="{DynamicResource SidebarSubtleBrush}" />
+                            </Button>
+                        </Grid>
+                        <Panel Name="LauncherHost" />
+                        <WrapPanel Name="ConsoleActions" ItemHeight="34" Orientation="Horizontal" />
+                        <Grid Name="BottomBar" ColumnDefinitions="Auto,Auto,*,Auto,Auto" IsVisible="False">
+                            <Button Grid.Column="0" Classes="slot" Click="Clock_OnClick"
+                                    AutomationProperties.Name="时钟" ToolTip.Tip="打开时钟卡片">
+                                <PathIcon Width="16" Height="16"
+                                          Data="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zM12.5 7H11v6l5.25 3.15.75-1.23-4.5-2.67z"
+                                                    Foreground="{DynamicResource SidebarSubtleBrush}" />
+                            </Button>
+                            <Button Grid.Column="1" Classes="slot" Click="Shortcuts_OnClick"
+                                    AutomationProperties.Name="启动项" ToolTip.Tip="打开快捷方式卡片">
+                                <PathIcon Width="16" Height="16"
+                                          Data="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"
+                                                    Foreground="{DynamicResource SidebarSubtleBrush}" />
+                            </Button>
+                            <Button Grid.Column="3" Classes="slot" Click="QuickSettings_OnClick"
+                                    AutomationProperties.Name="侧边栏设置" ToolTip.Tip="侧边栏设置">
+                                <PathIcon Width="16" Height="16"
+                                          Data="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.488.488 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"
+                                                    Foreground="{DynamicResource SidebarSubtleBrush}" />
+                            </Button>
+                            <Button Grid.Column="4" Classes="slot" Click="Collapse_OnClick"
+                                    AutomationProperties.Name="收回侧边栏" ToolTip.Tip="收回侧边栏">
+                                <PathIcon Width="16" Height="16"
+                                          Data="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"
+                                                    Foreground="{DynamicResource SidebarSubtleBrush}" />
+                            </Button>
+                        </Grid>
+                        <TextBlock Name="StatusText" IsVisible="False"
+                                   FontSize="{DynamicResource SidebarFontTiny}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource SidebarSubtleBrush}" />
+                        <TextBlock Text="Power by ClassSidePocket" HorizontalAlignment="Left"
+                                   FontSize="{DynamicResource SidebarFontTiny}" Opacity="0.45"
+                                   Foreground="{DynamicResource SidebarSubtleBrush}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ===== 侧边栏自己的把手（与上课收边的把手彻底分开） ===== -->
+        <Border Name="SidebarHandleBar"
+                IsVisible="False"
+                Width="8"
+                HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                CornerRadius="4,0,0,4"
+                Background="{DynamicResource AccentBrush}" Opacity="0.9"
+                ToolTip.Tip="悬停或轻触展开侧边栏" />
+
+        <!-- ===== 通用弹层（卡片与控制台共用） ===== -->
+        <Border CornerRadius="{StaticResource PanelRadius}" ClipToBounds="True">
+            <Grid Name="SheetHost" IsVisible="False" Background="#55000000"
+                  Focusable="True" FocusAdorner="{x:Null}" KeyboardNavigation.TabNavigation="Cycle"
+                  KeyDown="SheetHost_OnKeyDown"
+                  PointerPressed="SheetBackdrop_OnPointerPressed">
+                <Border Name="SheetCard"
+                        Margin="12" VerticalAlignment="Center"
+                        Background="{DynamicResource SidebarBackgroundBrush}"
+                        BorderBrush="{DynamicResource SidebarBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="12"
+                        BoxShadow="0 10 30 0 #55000000">
+                    <Grid RowDefinitions="Auto,*,Auto" Margin="16">
+                        <TextBlock Name="SheetTitle" Text="设置" FontSize="{DynamicResource SidebarFontLarge}" FontWeight="Bold"
+                                   Foreground="{DynamicResource SidebarForegroundBrush}" />
+                        <ScrollViewer Name="SheetScroll" Grid.Row="1" Margin="0,10" VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Name="SheetBody" Spacing="9" Margin="0,0,10,0" />
+                        </ScrollViewer>
+                        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto">
+                            <Button Name="SheetExtraButton" HorizontalAlignment="Left" Padding="6,4" Classes="pill" Content=""
+                                    IsVisible="False" Click="SheetExtra_OnClick" />
+                            <Button Grid.Column="1" Name="SheetCancelButton" Classes="pill" Content="取消"
+                                    Click="SheetCancel_OnClick" Margin="0,0,6,0" />
+                            <Button Grid.Column="2" Name="SheetOkButton" Classes="pill primary" Content="保存"
+                                    Click="SheetOk_OnClick" />
+                        </Grid>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

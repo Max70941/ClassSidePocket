@@ -909,17 +909,21 @@ public static partial class AiIslandBridge
 
         var content = type.GetProperty("Content");
         var reasoning = type.GetProperty("Reasoning");
-        var text = "";
-        var thought = "";
+        // 0.12.0.2（BUGS-2026-12-26 Bug3）：思考与正文分路累积，sink 永远输出全量。
+        // 旧实现「每个 answering 都清空 text+thought」+「Reasoning 属性优先覆盖」在 alpha.34 上
+        // 会让思考缓冲反复归零、每次只剩最新一两个字（气泡覆盖式显示 → 原地重复单字的乱码）。
+        var accumulator = new AiStreamAccumulator();
         return update =>
         {
             var status = statusProperty?.GetValue(update) as string ?? "";
-            if (status == "answering") text = thought = "";
-            var snapshot = content?.GetValue(update) as string;
-            var thinking = reasoning?.GetValue(update) as string;
-            text = !string.IsNullOrEmpty(snapshot) ? snapshot : text + (contentProperty?.GetValue(update) as string);
-            thought = !string.IsNullOrEmpty(thinking) ? thinking : thought + (reasoningProperty?.GetValue(update) as string);
-            sink(text, thought, status);
+            accumulator.PushStatus(status);
+            accumulator.PushContent(
+                content?.GetValue(update) as string,
+                contentProperty?.GetValue(update) as string);
+            accumulator.PushReasoning(
+                reasoning?.GetValue(update) as string,
+                reasoningProperty?.GetValue(update) as string);
+            sink(accumulator.Text, accumulator.Thought, status);
         };
     }
 

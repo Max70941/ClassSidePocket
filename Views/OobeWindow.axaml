@@ -1,154 +1,555 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:ClassSidePocket.Views"
         xmlns:motion="using:ClassSidePocket.PresentationModes"
         x:Class="ClassSidePocket.Views.OobeWindow"
-        Width="620" Height="430" CanResize="False"
+        Width="840" Height="600" CanResize="False"
         SystemDecorations="None"
         WindowStartupLocation="CenterScreen"
-        Title="ClassSidePocket 首次设置"
+        Title="ClassSidePocket 初始设置"
         FontSize="13">
 
+    <!-- 参照黑板贴初始设置窗口的骨架：48px 融合标题栏 + 顶部标签导航 + 72px 底部动作栏；
+         材质、圆角与配色仍沿用 CSP 主窗口（无边框亚克力 + 8px 圆角）。 -->
+    <Window.Resources>
+        <SolidColorBrush x:Key="OobeCardFill" Color="#19FFFFFF" />
+        <SolidColorBrush x:Key="OobeCardHover" Color="#24FFFFFF" />
+        <SolidColorBrush x:Key="OobeCardSelected" Color="#224CC2FF" />
+        <SolidColorBrush x:Key="OobeAccent" Color="#60CDFF" />
+        <SolidColorBrush x:Key="OobeAccentText" Color="#101010" />
+        <SolidColorBrush x:Key="OobeStroke" Color="#2AFFFFFF" />
+        <SolidColorBrush x:Key="OobeSubtle" Color="#A0FFFFFF" />
+        <SolidColorBrush x:Key="OobeSurface" Color="#171B21" />
+    </Window.Resources>
+
     <Window.Styles>
-        <!-- Hello 轮播：淡入淡出 -->
-        <Style Selector="TextBlock.hello">
-            <Setter Property="FontSize" Value="46" />
-            <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="HorizontalAlignment" Value="Center" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
-                </Transitions>
-            </Setter>
+        <Style Selector="TextBlock.question">
+            <Setter Property="FontSize" Value="34" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="LineHeight" Value="44" />
+            <Setter Property="TextWrapping" Value="Wrap" />
         </Style>
-        <!-- 品牌区 / 按钮浮现：按 AIIsland 浮层档位，83ms 淡入 + 167ms 上浮 -->
-        <Style Selector="StackPanel.fadeIn">
-            <Setter Property="Opacity" Value="0" />
-            <Setter Property="RenderTransform" Value="translateY(16px)" />
-            <Setter Property="Transitions">
-                <Transitions>
-                    <DoubleTransition Property="Opacity" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
-                    <TransformOperationsTransition Property="RenderTransform" Duration="{x:Static motion:PocketMotion.FastDuration}"
-                                                   Easing="{x:Static motion:PocketMotion.Entrance}" />
-                </Transitions>
-            </Setter>
+        <Style Selector="TextBlock.sub">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Opacity" Value="0.62" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="LineHeight" Value="20" />
         </Style>
-        <!-- 档位选择卡 -->
-        <Style Selector="RadioButton.profileCard">
-            <Setter Property="Padding" Value="12,10" />
-            <Setter Property="MinHeight" Value="0" />
-            <Setter Property="HorizontalAlignment" Value="Stretch" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Background" Value="#14FFFFFF" />
+        <Style Selector="TextBlock.fine">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Opacity" Value="0.42" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+
+        <!-- 选项卡：图标 + 主标题 + 描述，选中整卡强调色 -->
+        <Style Selector="Border.optionCard">
+            <Setter Property="Background" Value="{DynamicResource OobeCardFill}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource OobeStroke}" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="14,10" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
+                    <BrushTransition Property="BorderBrush" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
+                </Transitions>
+            </Setter>
         </Style>
-        <Style Selector="RadioButton.profileCard:pointerover /template/ Border#RootBorder">
-            <Setter Property="Background" Value="#24FFFFFF" />
+        <Style Selector="Border.optionCard:pointerover">
+            <Setter Property="Background" Value="{DynamicResource OobeCardHover}" />
         </Style>
-        <Style Selector="RadioButton.profileCard:checked /template/ Border#RootBorder">
-            <Setter Property="BorderBrush" Value="#4CC2FF" />
+        <Style Selector="Border.optionCard.selected">
+            <Setter Property="Background" Value="{DynamicResource OobeCardSelected}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource OobeAccent}" />
             <Setter Property="BorderThickness" Value="1.5" />
-            <Setter Property="Background" Value="#1A4CC2FF" />
+        </Style>
+
+        <!-- 顶部标签：CSP 自己的下划线指示，贴紧融合标题栏 -->
+        <Style Selector="Button.stepTab">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0,0,0,2" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Padding" Value="14,8,14,6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Opacity" Value="0.55" />
+            <Setter Property="CornerRadius" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <DoubleTransition Property="Opacity" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
+                    <BrushTransition Property="BorderBrush" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.stepTab:pointerover">
+            <Setter Property="Opacity" Value="0.85" />
+        </Style>
+        <Style Selector="Button.stepTab.current">
+            <Setter Property="Opacity" Value="1" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="BorderBrush" Value="{DynamicResource OobeAccent}" />
+        </Style>
+
+        <!-- 底部动作栏：84×32，与黑板贴的按钮尺寸/位置对齐 -->
+        <Style Selector="Button.nav">
+            <Setter Property="Width" Value="84" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Background" Value="{DynamicResource OobeCardFill}" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="{x:Static motion:PocketMotion.FadeDuration}" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.nav:pointerover">
+            <Setter Property="Background" Value="{DynamicResource OobeCardHover}" />
         </Style>
         <Style Selector="Button.primary">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Padding" Value="18,0" />
-            <Setter Property="CornerRadius" Value="8" />
-            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Background" Value="{DynamicResource OobeAccent}" />
+            <Setter Property="Foreground" Value="{DynamicResource OobeAccentText}" />
             <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
+        <Style Selector="Button.primary:pointerover">
+            <Setter Property="Background" Value="{DynamicResource OobeAccent}" />
+            <Setter Property="Opacity" Value="0.88" />
+        </Style>
+        <Style Selector="Button.mini">
+            <Setter Property="Width" Value="32" />
+            <Setter Property="Height" Value="32" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+
+        <Style Selector="TextBox.field">
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="CornerRadius" Value="7" />
         </Style>
     </Window.Styles>
 
-    <Border Name="BaseBorder" CornerRadius="12" Background="#1E1E24">
-        <Grid RowDefinitions="Auto,*,Auto" Margin="26,18,26,22">
+    <Border Name="BaseBorder" CornerRadius="8" Background="{DynamicResource OobeSurface}"
+            BorderBrush="{DynamicResource OobeStroke}" BorderThickness="1" ClipToBounds="True">
+        <Grid RowDefinitions="48,40,*,72">
 
-            <!-- 顶栏：标题 + 关闭 -->
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                <TextBlock Text="ClassSidePocket · 首次设置" FontSize="12" Opacity="0.55"
-                           VerticalAlignment="Center" />
-                <Button Grid.Column="1" Name="CloseButton" Content="✕" Classes="mini"
-                        Padding="8,2" FontSize="12" Click="Close_OnClick"
-                        HorizontalAlignment="Right" />
+            <!-- 融合标题栏（48px，与内容同一材质，无分隔线） -->
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="20,0,10,0">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <Image Source="avares://ClassSidePocket/icon.png" Width="16" Height="16" />
+                    <TextBlock Text="ClassSidePocket · 初始设置" FontSize="12" Opacity="0.65" VerticalAlignment="Center" />
+                </StackPanel>
+                <Button Grid.Column="1" Name="CloseButton" Classes="mini" Click="Close_OnClick"
+                        VerticalAlignment="Center" HorizontalAlignment="Right">
+                    <PathIcon Data="{x:Static local:UiIcons.Remove}" Width="12" Height="12" />
+                </Button>
             </Grid>
 
-            <!-- ===== 页 1：欢迎（iOS 式开场）===== -->
-            <Panel Grid.Row="1" Name="WelcomePage" Classes="page">
-                <TextBlock Name="HelloText" Classes="hello" Text="" Opacity="0" />
-                <StackPanel Name="BrandStack" Classes="fadeIn" IsVisible="False"
-                            VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="6">
-                    <TextBlock Name="BrandTitle" Text="ClassSidePocket" FontSize="28"
-                               FontWeight="SemiBold" HorizontalAlignment="Center" />
-                    <TextBlock Name="BrandSub" Text="班级协同信息中枢 · 桌面卡包" FontSize="13"
-                               Opacity="0.62" HorizontalAlignment="Center" />
-                </StackPanel>
+            <!-- 顶部标签导航（贴紧标题栏，可点击跳回） -->
+            <Grid Grid.Row="1" Margin="0,-2,0,0">
+                <ScrollViewer HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Name="StepTabHost" Orientation="Horizontal" HorizontalAlignment="Center"
+                                VerticalAlignment="Center" Spacing="4" />
+                </ScrollViewer>
+                <Border Height="1" VerticalAlignment="Bottom" Background="{DynamicResource OobeStroke}" />
+            </Grid>
+
+            <!-- 页面舞台 -->
+            <Panel Grid.Row="2" Name="Stage" ClipToBounds="True">
+
+                <!-- 0 欢迎 -->
+                <Grid Name="PageWelcome" ColumnDefinitions="0.42*,0.58*" IsVisible="False">
+                    <Grid Grid.Column="0" Margin="36,24,20,24">
+                        <Image Source="avares://ClassSidePocket/icon.png" Width="132" Height="132"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,24,40,24" Spacing="14">
+                        <TextBlock Classes="question" Text="嗨！来把 ClassSidePocket&#xa;调成你要的样子" />
+                        <TextBlock Classes="sub" Text="几步就能选好呈现形态、卡片和外观，之后随时可以在设置里改。" />
+                        <TextBlock Classes="fine" Text="点击下方「继续」开始。所有配置只保存在本机，不会上传。" />
+                    </StackPanel>
+                    <TextBlock Grid.ColumnSpan="2" Classes="fine" VerticalAlignment="Bottom" HorizontalAlignment="Left"
+                               Margin="36,0,0,14"
+                               Text="*你也可以关闭该窗口，在插件设置中找到OOBE重新部署。" />
+                </Grid>
+
+                <!-- 1 档位 -->
+                <Grid Name="PageProfile" ColumnDefinitions="0.42*,0.58*" IsVisible="False">
+                    <StackPanel VerticalAlignment="Center" Margin="36,20,20,20" Spacing="14">
+                        <TextBlock Classes="question" Text="先选一个&#xa;起始档位" />
+                        <TextBlock Classes="sub" Text="档位会一次性设好卡片、层级和显示策略；后面几页还能逐项微调。" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Margin="12,16,36,16">
+                        <StackPanel VerticalAlignment="Center" Spacing="8">
+                            <Border Name="ProfileLight" Classes="optionCard" Tag="light" PointerPressed="ProfileCard_OnPointerPressed">
+                                <Grid ColumnDefinitions="40,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Brightness}"
+                                              Width="20" Height="20" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="轻量态" FontWeight="SemiBold" FontSize="14" />
+                                        <TextBlock Text="时钟 · 通知 · 控制面板｜置底贴桌面，上课自动隐藏——挂机看时间，不抢眼"
+                                                   Classes="sub" FontSize="11.5" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="ProfileStandard" Classes="optionCard selected" Tag="standard" PointerPressed="ProfileCard_OnPointerPressed">
+                                <Grid ColumnDefinitions="40,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.ViewDay}"
+                                              Width="20" Height="20" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="标准态（推荐）" FontWeight="SemiBold" FontSize="14" />
+                                        <TextBlock Text="轻量态 + 课表卡｜跟随主界面显隐——日常电教够用"
+                                                   Classes="sub" FontSize="11.5" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="ProfileFull" Classes="optionCard" Tag="full" PointerPressed="ProfileCard_OnPointerPressed">
+                                <Grid ColumnDefinitions="40,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Sparkle}"
+                                              Width="20" Height="20" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="完整态" FontWeight="SemiBold" FontSize="14" />
+                                        <TextBlock Text="全部卡片（含 AI 问答与值日生）｜滑动卡包 + 常显——深度玩家"
+                                                   Classes="sub" FontSize="11.5" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <TextBlock Classes="fine" Text="档位只覆盖卡片开关与显示形态，不动你的位置、尺寸、通知列表等数据。" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 2 呈现形态 -->
+                <Grid Name="PagePresentation" ColumnDefinitions="0.42*,0.58*" IsVisible="False">
+                    <StackPanel VerticalAlignment="Center" Margin="36,20,20,20" Spacing="14">
+                        <TextBlock Classes="question" Text="想怎么&#xa;摆这些卡片？" />
+                        <TextBlock Classes="sub" Text="侧边栏是独立板块，可以和普通模式或卡包模式一起开着。" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Margin="12,16,36,16">
+                        <StackPanel VerticalAlignment="Center" Spacing="8">
+                            <Border Name="ModeNormal" Classes="optionCard" Tag="normal" PointerPressed="ModeCard_OnPointerPressed">
+                                <Grid ColumnDefinitions="40,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.LayoutRows}"
+                                              Width="20" Height="20" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="普通模式" FontWeight="SemiBold" FontSize="14" />
+                                        <TextBlock Text="下拉选一张卡片，尺寸和位置都记住" Classes="sub" FontSize="11.5" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="ModeSwipe" Classes="optionCard" Tag="swipe" PointerPressed="ModeCard_OnPointerPressed">
+                                <Grid ColumnDefinitions="40,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Swap}"
+                                              Width="20" Height="20" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="卡包滑动" FontWeight="SemiBold" FontSize="14" />
+                                        <TextBlock Text="左右翻页，带层级渐变与翻页按钮" Classes="sub" FontSize="11.5" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="ModeMulti" Classes="optionCard" Tag="multi" PointerPressed="ModeCard_OnPointerPressed">
+                                <Grid ColumnDefinitions="40,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.LayoutGrid}"
+                                              Width="20" Height="20" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="窗口模式" FontWeight="SemiBold" FontSize="14" />
+                                        <TextBlock Text="每张已开启的卡片各占一个独立窗口" Classes="sub" FontSize="11.5" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Height="1" Background="{DynamicResource OobeStroke}" Margin="6,12,6,2" />
+                            <TextBlock Classes="fine" Text="可叠加的独立板块" Margin="6,0,6,0" />
+                            <Border Name="ModeSidebar" Classes="optionCard" Tag="sidebar" PointerPressed="ModeCard_OnPointerPressed">
+                                <Grid ColumnDefinitions="40,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Sidebar}"
+                                              Width="20" Height="20" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Text="侧边栏（可叠加）" FontWeight="SemiBold" FontSize="14" />
+                                        <TextBlock Text="桌面右缘的独立卡片盒 + 启动台；窗口模式独占，不可叠加"
+                                                   Classes="sub" FontSize="11.5" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 3 卡片 -->
+                <Grid Name="PageCards" ColumnDefinitions="0.42*,0.58*" IsVisible="False">
+                    <StackPanel VerticalAlignment="Center" Margin="36,20,20,20" Spacing="14">
+                        <TextBlock Classes="question" Text="要哪几张&#xa;卡片？" />
+                        <TextBlock Classes="sub" Text="点选即开关，随时能在「卡片设置」里再改。" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Margin="12,14,36,14">
+                        <WrapPanel VerticalAlignment="Center">
+                            <Border Name="CardClock" Classes="optionCard" Width="196" Height="66" Margin="0,0,6,6" PointerPressed="CardTile_OnPointerPressed">
+                                <Grid ColumnDefinitions="34,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Schedule}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="时间" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="时钟 · 日期 · 天气" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="CardNotices" Classes="optionCard" Width="196" Height="66" Margin="0,0,6,6" PointerPressed="CardTile_OnPointerPressed">
+                                <Grid ColumnDefinitions="34,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Notifications}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="通知事项" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="清单 · 下课循环提醒" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="CardTimetable" Classes="optionCard" Width="196" Height="66" Margin="0,0,6,6" PointerPressed="CardTile_OnPointerPressed">
+                                <Grid ColumnDefinitions="34,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Today}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="课表" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="当天课程 · 进度条" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="CardShortcuts" Classes="optionCard" Width="196" Height="66" Margin="0,0,6,6" PointerPressed="CardTile_OnPointerPressed">
+                                <Grid ColumnDefinitions="34,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Launch}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="快捷方式" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="程序 · 文件 · 网址磁贴" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="CardPanel" Classes="optionCard" Width="196" Height="66" Margin="0,0,6,6" PointerPressed="CardTile_OnPointerPressed">
+                                <Grid ColumnDefinitions="34,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Apps}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="控制面板" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="ClassIsland 功能入口" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="CardDuty" Classes="optionCard" Width="196" Height="66" Margin="0,0,6,6" PointerPressed="CardTile_OnPointerPressed">
+                                <Grid ColumnDefinitions="34,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Groups}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="值日生" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="读 DutyIsland 值日表" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Name="CardAi" Classes="optionCard" Width="196" Height="66" Margin="0,0,6,6" PointerPressed="CardTile_OnPointerPressed">
+                                <Grid ColumnDefinitions="34,*">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Sparkle}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="AI 问答" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="自定义接口 / AIIsland" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </WrapPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 4 外观 -->
+                <Grid Name="PageAppearance" ColumnDefinitions="0.42*,0.58*" IsVisible="False">
+                    <StackPanel VerticalAlignment="Center" Margin="36,20,20,20" Spacing="14">
+                        <TextBlock Classes="question" Text="外观合不合&#xa;眼缘？" />
+                        <TextBlock Classes="sub" Text="主题、磨砂和背景图，都能在主设置里随时换。" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Margin="12,16,36,16">
+                        <StackPanel VerticalAlignment="Center" Spacing="14">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="主题" FontWeight="SemiBold" FontSize="12.5" />
+                                <WrapPanel>
+                                    <Border Name="ThemeDark" Classes="optionCard" Width="128" Height="48" Margin="0,0,8,6" PointerPressed="ThemeCard_OnPointerPressed">
+                                        <TextBlock Text="深色" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Border Name="ThemeLight" Classes="optionCard" Width="128" Height="48" Margin="0,0,8,6" PointerPressed="ThemeCard_OnPointerPressed">
+                                        <TextBlock Text="浅色" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Border Name="ThemeIsland" Classes="optionCard" Width="140" Height="48" Margin="0,0,8,6" PointerPressed="ThemeCard_OnPointerPressed">
+                                        <TextBlock Text="跟随 ClassIsland" FontWeight="SemiBold" VerticalAlignment="Center" FontSize="12" />
+                                    </Border>
+                                </WrapPanel>
+                            </StackPanel>
+                            <Border Classes="optionCard">
+                                <Grid ColumnDefinitions="36,*,Auto">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Opacity}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="磨砂玻璃" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="Windows 10/11 上跟随系统桌面模糊" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="2" Name="AcrylicCheck" IsChecked="True" IsCheckedChanged="AcrylicCheck_OnChanged" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                            <Border Classes="optionCard">
+                                <Grid ColumnDefinitions="36,*,Auto,Auto" ColumnSpacing="8">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.Image}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="背景图片" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Name="BgPathText" Text="未设置" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                    <Button Grid.Column="2" Name="BgPickButton" Classes="mini" Content="选择"
+                                            Click="BgPick_OnClick" VerticalAlignment="Center" />
+                                    <Button Grid.Column="3" Name="BgClearButton" Classes="mini" Content="清除"
+                                            Click="BgClear_OnClick" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 5 行为 -->
+                <Grid Name="PageBehavior" ColumnDefinitions="0.42*,0.58*" IsVisible="False">
+                    <StackPanel VerticalAlignment="Center" Margin="36,20,20,20" Spacing="14">
+                        <TextBlock Classes="question" Text="上课时&#xa;怎么显示？" />
+                        <TextBlock Classes="sub" Text="显示策略和层级决定它会不会挡住课件与主界面。" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Margin="12,16,36,16">
+                        <StackPanel VerticalAlignment="Center" Spacing="12">
+                            <StackPanel Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <PathIcon Data="{x:Static local:UiIcons.Visibility}" Width="16" Height="16" />
+                                    <TextBlock Text="显示策略" FontWeight="SemiBold" FontSize="12.5" />
+                                </StackPanel>
+                                <WrapPanel>
+                                    <Border Name="DisplayAlways" Classes="optionCard" Width="136" Height="48" Margin="0,0,8,6" PointerPressed="DisplayCard_OnPointerPressed">
+                                        <TextBlock Text="常显" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Border Name="DisplayFollow" Classes="optionCard" Width="136" Height="48" Margin="0,0,8,6" PointerPressed="DisplayCard_OnPointerPressed">
+                                        <TextBlock Text="跟随主界面" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Border Name="DisplayHide" Classes="optionCard" Width="136" Height="48" Margin="0,0,8,6" PointerPressed="DisplayCard_OnPointerPressed">
+                                        <TextBlock Text="上课隐藏" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Border>
+                                </WrapPanel>
+                            </StackPanel>
+                            <StackPanel Spacing="6">
+                                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                    <PathIcon Data="{x:Static local:UiIcons.Layers}" Width="16" Height="16" />
+                                    <TextBlock Text="窗口层级" FontWeight="SemiBold" FontSize="12.5" />
+                                </StackPanel>
+                                <WrapPanel>
+                                    <Border Name="LayerFollow" Classes="optionCard" Width="136" Height="48" Margin="0,0,8,6" PointerPressed="LayerCard_OnPointerPressed">
+                                        <TextBlock Text="跟随主窗口" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Border Name="LayerTop" Classes="optionCard" Width="136" Height="48" Margin="0,0,8,6" PointerPressed="LayerCard_OnPointerPressed">
+                                        <TextBlock Text="置顶" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Border>
+                                    <Border Name="LayerBottom" Classes="optionCard" Width="136" Height="48" Margin="0,0,8,6" PointerPressed="LayerCard_OnPointerPressed">
+                                        <TextBlock Text="置底" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </Border>
+                                </WrapPanel>
+                            </StackPanel>
+                            <Border Classes="optionCard">
+                                <Grid ColumnDefinitions="36,*,Auto">
+                                    <PathIcon Grid.Column="0" Data="{x:Static local:UiIcons.AspectRatio}"
+                                              Width="18" Height="18" VerticalAlignment="Center" />
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="紧凑模式" FontWeight="SemiBold" FontSize="13" />
+                                        <TextBlock Text="切换卡片时记住小尺寸，省出桌面空间" Classes="sub" FontSize="11" />
+                                    </StackPanel>
+                                    <CheckBox Grid.Column="2" Name="CompactCheck" IsChecked="True" IsCheckedChanged="CompactCheck_OnChanged" VerticalAlignment="Center" />
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 6 AI 设置（仅勾选 AI 卡片时出现） -->
+                <Grid Name="PageAi" ColumnDefinitions="0.42*,0.58*" IsVisible="False">
+                    <StackPanel VerticalAlignment="Center" Margin="36,20,20,20" Spacing="14">
+                        <TextBlock Classes="question" Text="要不要现在&#xa;配好 AI？" />
+                        <TextBlock Classes="sub" Text="你开启了 AI 问答卡。可以现在填接口，也可以先逛逛，之后在设置里补。" />
+                    </StackPanel>
+                    <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                  Margin="12,16,36,16">
+                        <StackPanel VerticalAlignment="Center" Spacing="8">
+                            <Button Name="AiConfigureButton" Classes="optionCard" HorizontalAlignment="Stretch"
+                                    Content="现在配置 AI" Click="AiConfigure_OnClick" />
+                            <Button Name="AiImportButton" Classes="optionCard" HorizontalAlignment="Stretch"
+                                    Content="导入配置（JSON）" Click="AiImport_OnClick" />
+                            <Button Name="AiSkipButton" Classes="optionCard" HorizontalAlignment="Stretch"
+                                    Content="算了，先逛逛" Click="AiSkip_OnClick" />
+                            <StackPanel Name="AiFormPanel" IsVisible="False" Spacing="6" Margin="0,6,0,0">
+                                <TextBox Name="AiEndpointBox" Classes="field" Watermark="接口地址（https://…/chat/completions）" />
+                                <TextBox Name="AiKeyBox" Classes="field" Watermark="API Key" PasswordChar="•" />
+                                <TextBox Name="AiModelBox" Classes="field" Watermark="模型名（deepseek-chat）" />
+                                <Button Name="AiSaveButton" Classes="nav primary" Content="保存并继续" Click="AiSave_OnClick" />
+                            </StackPanel>
+                            <TextBlock Name="AiStatusText" Classes="sub" IsVisible="False" />
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+
+                <!-- 7 完成 -->
+                <Grid Name="PageFinish" ColumnDefinitions="0.42*,0.58*" IsVisible="False">
+                    <Grid Grid.Column="0" Margin="36,24,20,24">
+                        <PathIcon Data="{x:Static local:UiIcons.Sparkle}" Width="96" Height="96"
+                                  Foreground="{DynamicResource OobeAccent}"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="12,24,40,24" Spacing="14">
+                        <TextBlock Classes="question" Text="轰！嚓嚓！&#xa;你已经完成了初始设置" />
+                        <TextBlock Classes="sub" Text="接下来可以调整位置和尺寸，或在「卡片设置」里继续挑卡片。" />
+                        <TextBlock Name="SummaryText" Classes="fine" Text="" />
+                    </StackPanel>
+                </Grid>
             </Panel>
 
-            <!-- ===== 页 2：选档 ===== -->
-            <StackPanel Grid.Row="1" Name="ProfilePage" Classes="page" IsVisible="False"
-                        VerticalAlignment="Center" Spacing="12">
-                <TextBlock Name="ProfileTitle" Text="选择一个使用档位" FontSize="18" FontWeight="SemiBold" />
-                <TextBlock Name="ProfileTip" Text="之后随时可以在设置里改；档位只覆盖卡片与显示形态，不动你的位置和数据。"
-                           FontSize="11.5" Opacity="0.6" TextWrapping="Wrap" />
-                <StackPanel Spacing="8">
-                    <RadioButton Name="ProfileLight" Classes="profileCard" GroupName="profile">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="轻量态" FontWeight="SemiBold" />
-                            <TextBlock Text="通知 · 时间 · 控制面板｜置底贴桌面，上课自动隐藏——挂机看时间，不抢眼" FontSize="11.5" Opacity="0.66" TextWrapping="Wrap" />
+            <!-- 底部动作栏（72px）：按钮淡入淡出切换，不硬切 -->
+            <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" Margin="24,0" VerticalAlignment="Center">
+                <Button Grid.Column="0" Name="BackButton" Classes="nav" IsVisible="False" Click="Back_OnClick">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <PathIcon Data="{x:Static local:UiIcons.ArrowLeft}" Width="12" Height="12" />
+                        <TextBlock Text="返回" />
+                    </StackPanel>
+                </Button>
+                <TextBlock Grid.Column="1" Name="StepHint" Classes="fine" HorizontalAlignment="Center"
+                           VerticalAlignment="Center" />
+                <Grid Grid.Column="2">
+                    <Button Name="NextButton" Classes="nav primary" IsVisible="False" Click="Next_OnClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="继续" />
+                            <PathIcon Data="{x:Static local:UiIcons.ArrowRight}" Width="12" Height="12" />
                         </StackPanel>
-                    </RadioButton>
-                    <RadioButton Name="ProfileStandard" Classes="profileCard" GroupName="profile" IsChecked="True">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="标准态（推荐）" FontWeight="SemiBold" />
-                            <TextBlock Text="轻量态 + 课表卡｜跟随主界面显隐——日常电教够用" FontSize="11.5" Opacity="0.66" TextWrapping="Wrap" />
+                    </Button>
+                    <Button Name="FinishButton" Classes="nav primary" IsVisible="False" Click="Finish_OnClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Text="完成" />
+                            <PathIcon Data="{x:Static local:UiIcons.Check}" Width="12" Height="12" />
                         </StackPanel>
-                    </RadioButton>
-                    <RadioButton Name="ProfileFull" Classes="profileCard" GroupName="profile">
-                        <StackPanel Spacing="2">
-                            <TextBlock Text="完整态" FontWeight="SemiBold" />
-                            <TextBlock Text="全部卡片（含 AI 问答）｜滑动卡包 + 常显——深度玩家（AI 需要接口与 Key）" FontSize="11.5" Opacity="0.66" TextWrapping="Wrap" />
-                        </StackPanel>
-                    </RadioButton>
-                </StackPanel>
-                <TextBlock Name="LauncherHint" Text="应用化模式（点图标进卡片）在后续大版本解锁" FontSize="11" Opacity="0.42" />
-            </StackPanel>
+                    </Button>
+                </Grid>
+            </Grid>
 
-            <!-- ===== 页 3：AI 设置（完整态，demo）===== -->
-            <StackPanel Grid.Row="1" Name="AiPage" Classes="page" IsVisible="False"
-                        VerticalAlignment="Center" Spacing="12">
-                <TextBlock Name="AiTitle" Text="设置 AI 问答" FontSize="18" FontWeight="SemiBold" />
-                <TextBlock Name="AiTip" Text="完整态开启了 AI 卡片。可以现在配置接口，也可以导入已有配置，或者先逛逛。"
-                           FontSize="11.5" Opacity="0.6" TextWrapping="Wrap" />
-                <StackPanel Spacing="8">
-                    <Button Name="AiConfigureButton" Classes="primary" Content="现在配置 AI"
-                            Click="AiConfigure_OnClick" HorizontalAlignment="Stretch" />
-                    <Button Name="AiImportButton" Classes="primary" Content="导入配置（JSON）"
-                            Click="AiImport_OnClick" HorizontalAlignment="Stretch" />
-                    <Button Name="AiSkipButton" Classes="primary" Content="算了，先逛逛"
-                            Click="AiSkip_OnClick" HorizontalAlignment="Stretch" />
-                </StackPanel>
-                <StackPanel Name="AiFormPanel" IsVisible="False" Spacing="6">
-                    <TextBox Name="AiEndpointBox" Watermark="接口地址（https://…/chat/completions）" />
-                    <TextBox Name="AiKeyBox" Watermark="API Key" PasswordChar="•" />
-                    <TextBox Name="AiModelBox" Watermark="模型名（deepseek-chat）" />
-                    <Button Name="AiSaveButton" Classes="primary" Content="保存并继续" Click="AiSave_OnClick" />
-                </StackPanel>
-                <TextBlock Name="AiStatusText" FontSize="11.5" Opacity="0.66" TextWrapping="Wrap" IsVisible="False" />
-            </StackPanel>
-
-            <!-- ===== 页 4：完成 ===== -->
-            <StackPanel Grid.Row="1" Name="SummaryPage" Classes="page" IsVisible="False"
-                        VerticalAlignment="Center" Spacing="10">
-                <TextBlock Name="SummaryTitle" Text="设置完成" FontSize="20" FontWeight="SemiBold" />
-                <TextBlock Name="SummaryProfileText" FontSize="13" Opacity="0.8" TextWrapping="Wrap" />
-                <TextBlock Name="SummaryDetailText" FontSize="11.5" Opacity="0.62" TextWrapping="Wrap" />
-            </StackPanel>
-
-            <!-- 底部导航 -->
-            <Grid Grid.Row="2" ColumnDefinitions="Auto,*,Auto">
-                <Button Grid.Column="0" Name="BackButton" Content="上一步" Classes="mini"
-                        Padding="14,0" Click="Back_OnClick" IsVisible="False" />
-                <Button Grid.Column="2" Name="NextButton" Classes="primary" Content="开始"
-                        Click="Next_OnClick" IsVisible="False" />
+            <!-- Splash 开场：极简单图标居中，浮入 → 停留 → 放大淡出 -->
+            <Grid Name="SplashLayer" Grid.RowSpan="4" Background="{DynamicResource OobeSurface}"
+                  PointerPressed="Splash_OnPointerPressed">
+                <Image Name="SplashIcon" Source="avares://ClassSidePocket/icon.png"
+                       Width="108" Height="108" HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
         </Grid>
     </Border>

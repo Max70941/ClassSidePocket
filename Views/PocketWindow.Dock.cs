@@ -41,7 +41,6 @@ public partial class PocketWindow
     /// <summary>上课收边入口（DisplayPolicyService 经 IDockController 调用）。</summary>
     public void DockToEdge()
     {
-        if (Sidebar) return;
         foreach (var child in _companions.Values) child.DockToEdge();
         if (_position.IsDocked && !DockAnimActive)
         {
@@ -190,7 +189,6 @@ public partial class PocketWindow
 
     private void Root_OnPointerEntered(object? sender, Avalonia.Input.PointerEventArgs e)
     {
-        if (Sidebar) { SlideSidebar(true); return; }
         if (!_position.IsDocked || DockAnimActive)
         {
             return;
@@ -203,7 +201,6 @@ public partial class PocketWindow
 
     private void Root_OnPointerExited(object? sender, Avalonia.Input.PointerEventArgs e)
     {
-        if (Sidebar) { _sidebarDelay.Start(); return; }
         if (!_peeked)
         {
             return;
@@ -220,14 +217,41 @@ public partial class PocketWindow
         _dockReturnTimer?.Stop();
         _peeked = false;
 
-        // 仍在上课（自定义策略 + 收边行为 + 未被拖动压制）才再收；下课了就保持拉出
+        // 仍在上课（自定义策略 + 收边行为 + 未被拖动 / 点击唤醒压制）才再收；下课了就保持拉出
         var s = _plugin.Settings;
         var stillInClass = _displayPolicy.IsInClassTime()
             && Math.Clamp(s.DisplayMode, 0, 2) == 2
             && Math.Clamp(s.ClassBehavior, 0, 2) == 2;
-        if (stillInClass && !_drag.IsDragging)
+        if (stillInClass && !_drag.IsDragging && !_displayPolicy.IsDockSuppressed)
         {
             DockToEdge();
         }
+    }
+
+    // ---- 点击唤醒（0.12.0.2，BUGS-2026-12-26 Bug2）----
+
+    /// <summary>
+    /// 收边 / Peek 态下点击：弹出主界面并**保持**，本节课不再被自动收回。
+    /// 复用拖动同款豁免（<see cref="DisplayPolicyService.SuppressDockForCurrentClass"/>），
+    /// 并让 Peek 的 800ms 自动收回与 60ms 轮询都尊重该标志。
+    /// </summary>
+    private void WakeFromDock()
+    {
+        if (!_position.IsDocked && !DockAnimActive && !_peeked)
+        {
+            return; // 非收边 / 非 Peek：普通点击，不干预
+        }
+
+        Undock(); // 展开回原位（带动画）；内部已停 returnTimer、清 _peeked
+        _displayPolicy.SuppressDockForCurrentClass();
+        foreach (var child in _companions.Values)
+        {
+            child._displayPolicy.SuppressDockForCurrentClass();
+        }
+    }
+
+    private void Root_OnPointerPressed(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    {
+        WakeFromDock();
     }
 }

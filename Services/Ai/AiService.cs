@@ -45,6 +45,76 @@ public static class AiService
     };
 
     /// <summary>
+    /// 把「system + 多轮历史 + 当前提问」折叠成单条自包含的 user 消息（0.12.0.2，BUGS-2026-12-26 Bug4）。
+    /// </summary>
+    /// <remarks>
+    /// AIIsland 公开层 <c>ChatStreamAsync</c> / <c>ChatAsync</c> 只收 system + 单条 user、**不带历史**
+    /// （HANDOFF §4.5），而 OpenAI 兼容轨道直接发送整个 messages。于是直连轨道必须自己把
+    /// <c>_chatHistory</c> 折叠进 user 消息，否则每轮都是全新一问一答（表现为「没有上下文记忆」）。
+    /// 纯函数：不读配置、不碰控件，便于逻辑回归覆盖。
+    /// </remarks>
+    public static string FoldHistoryForSingleTurn(IReadOnlyList<(string Role, string Content)> messages)
+    {
+        var lastUser = -1;
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].Role == "user")
+            {
+                lastUser = i;
+                break;
+            }
+        }
+
+        if (lastUser < 0)
+        {
+            return "";
+        }
+
+        var question = messages[lastUser].Content;
+        var history = new List<(string Role, string Content)>();
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (i == lastUser || messages[i].Role == "system" || string.IsNullOrWhiteSpace(messages[i].Content))
+            {
+                continue;
+            }
+
+            history.Add(messages[i]);
+        }
+
+        if (history.Count == 0)
+        {
+            return question;
+        }
+
+        // 总长兜底：历史太长时从旧到新丢弃，避免单条请求撑爆上下文。
+        const int maxHistoryChars = 6000;
+        var budget = maxHistoryChars;
+        var kept = new List<(string Role, string Content)>();
+        for (var i = history.Count - 1; i >= 0; i--)
+        {
+            var cost = history[i].Content.Length;
+            if (budget - cost < 0 && kept.Count > 0)
+            {
+                break;
+            }
+
+            budget -= cost;
+            kept.Insert(0, history[i]);
+        }
+
+        var sb = new StringBuilder();
+        sb.Append("以下是我们之前的对话记录（仅供你了解上下文，不要重复回答其中已经回答过的问题）：\n\n");
+        foreach (var (role, content) in kept)
+        {
+            sb.Append(role == "user" ? "用户：" : "助手：").Append(content).Append('\n');
+        }
+
+        sb.Append("\n现在请回答这个新问题：\n").Append(question);
+        return sb.ToString();
+    }
+
+    /// <summary>
     /// 发起一次对话请求。按 <see cref="AiConfig.EffectiveBackend"/> 分流：
     /// 直连 AIIsland 公开 API / 跟随 AIIsland 配置走 HTTP / 自定义 API 走 HTTP。
     /// </summary>
@@ -63,7 +133,8 @@ public static class AiService
                 system = config.SystemPrompt;
             }
 
-            var user = messages.LastOrDefault(m => m.Role == "user").Content;
+            // 0.12.0.2（Bug4）：公开层不带历史，这里折叠成自包含消息
+            var user = FoldHistoryForSingleTurn(messages);
             if (string.IsNullOrWhiteSpace(user))
             {
                 throw new InvalidOperationException("没有可发送的提问内容。");
@@ -156,7 +227,8 @@ public static class AiService
         if (config.EffectiveBackend == AiBackend.AiIslandApi)
         {
             var system = messages.FirstOrDefault(m => m.Role == "system").Content ?? config.SystemPrompt;
-            var user = messages.LastOrDefault(m => m.Role == "user").Content;
+            // 0.12.0.2（Bug4）：公开层只收 system + 单条 user，历史在此折叠成自包含消息
+            var user = FoldHistoryForSingleTurn(messages);
             if (string.IsNullOrWhiteSpace(user))
             {
                 throw new InvalidOperationException("没有可发送的提问内容。");

@@ -57,6 +57,13 @@ public class AiConfig
     public bool RenderMarkdown { get; set; } = true;
 
     /// <summary>
+    /// AI 卡字号缩放（0.12.0.2，BUGS-2026-12-12 #5）：两张 AI 卡的字号乘以该系数，
+    /// 范围 0.85~1.35，默认 1.0（= 窗口级字号原值）。只影响 AI 卡——时间 / 通知 / 课表卡
+    /// 走窗口级字号，不受牵连；PockAi 放大态会再 ×1.1。
+    /// </summary>
+    public double FontScale { get; set; } = 1.0;
+
+    /// <summary>
     /// 是否跟随 AIIsland 插件（旧字段，0.10.10.0 起由 <see cref="Backend"/> 统一表达，
     /// 该字段继续同步维护，保证回滚旧版本时设置不丢）。
     /// </summary>

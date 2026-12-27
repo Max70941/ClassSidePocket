@@ -120,23 +120,19 @@
                                                HorizontalAlignment="Center" TextAlignment="Center" />
                                 </StackPanel>
                             </RadioButton>
-                            <RadioButton Classes="modeCard" Name="ModeSidebarRadio" GroupName="PocketPresentationMode"
-                                         Tag="sidebar" Checked="ModeRadio_OnChecked">
+                            <CheckBox Name="SidebarToggle" IsCheckedChanged="SidebarToggle_OnChanged"
+                                      HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                      Background="#09808080" CornerRadius="8" Padding="8,8" MinHeight="0" FontSize="12">
                                 <StackPanel Spacing="5">
                                     <Canvas Name="ThumbSidebarCanvas" Width="60" Height="40" HorizontalAlignment="Center" />
-                                    <TextBlock Text="侧边栏模式" FontWeight="SemiBold" HorizontalAlignment="Center" />
-                                    <TextBlock Text="靠右自动收回" FontSize="10" Opacity="0.65" TextWrapping="Wrap"
+                                    <TextBlock Text="侧边栏" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    <TextBlock Text="可与其它模式同时开" FontSize="10" Opacity="0.65" TextWrapping="Wrap"
                                                HorizontalAlignment="Center" TextAlignment="Center" />
                                 </StackPanel>
-                            </RadioButton>
+                            </CheckBox>
                         </UniformGrid>
                         <TextBlock Classes="tip"
-                                   Text="窗口模式会打开所有已启用的卡片。侧边栏贴在屏幕右侧，移开指针后自动收回。" />
-                        <local:SettingRow Name="SidebarOptions" ColumnDefinitions="190,*,52" IsVisible="False">
-                            <TextBlock Classes="label" Text="侧边栏宽度" />
-                            <Slider Grid.Column="1" Name="SidebarWidthSlider" Minimum="240" Maximum="720" TickFrequency="10" IsSnapToTickEnabled="True" />
-                            <TextBlock Grid.Column="2" Name="SidebarWidthText" Classes="label" HorizontalAlignment="Right" />
-                        </local:SettingRow>
+                                   Text="窗口模式会打开所有已启用的卡片。侧边栏是独立板块：可以单独开，也可以和普通模式、卡包模式一起开；只有窗口模式独占。侧边栏的宽度、层级、上课行为、启动台等在「侧边栏设置」页里调。" />
                         <local:SettingRow Name="SwipeOptions" ColumnDefinitions="190,*">
                             <TextBlock Text="翻页层级渐变" Classes="label" />
                             <CheckBox Grid.Column="1" Name="SwipeLayeredGradientCheck"

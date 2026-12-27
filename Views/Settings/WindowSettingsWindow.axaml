@@ -204,10 +204,10 @@
                             <local:SettingRow ColumnDefinitions="190,*,Auto,90">
                                 <TextBlock Text="收起后的图标大小" Classes="label" VerticalAlignment="Center" />
                                 <TextBox Grid.Column="1" Name="CollapsedSizeBox"
-                                         Watermark="62" HorizontalAlignment="Stretch" MinWidth="58" />
+                                         Watermark="自动" HorizontalAlignment="Stretch" MinWidth="58" />
                                 <TextBlock Grid.Column="2" Text="像素" Classes="label" Margin="8,0,8,0"
                                            VerticalAlignment="Center" />
-                                <TextBlock Grid.Column="3" Text="36 ~ 160" Classes="label" Opacity="0.6"
+                                <TextBlock Grid.Column="3" Text="留空自动" Classes="label" Opacity="0.6"
                                            VerticalAlignment="Center" />
                             </local:SettingRow>
                             <TextBlock Classes="tip"

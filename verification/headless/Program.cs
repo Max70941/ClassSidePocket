@@ -34,6 +34,12 @@ if (args.Contains("--cards"))
     return 0;
 }
 
+if (args.Contains("--oobe"))
+{
+    OobePreview.Run();
+    return 0;
+}
+
 var passed = 0;
 var failed = 0;
 var outDir = args.Length > 0 ? args[0] : "/workspace/PockAi渲染预览";

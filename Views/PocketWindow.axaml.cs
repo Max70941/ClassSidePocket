@@ -139,16 +139,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         };
 
         // 每张卡片一个上下文实例（当前字段都是静态读设置，共享也安全；留独立构造给未来多实例）
-        ICard[] cards = single != null ? new[] { single } : new ICard[]
-        {
-            new TimeCard(MakeContext("time")),
-            new ShortcutsCard(MakeContext("shortcuts")),
-            new PanelCard(MakeContext("panel")),
-            new AiCard(MakeContext("ai")),
-            new PockAiCard(MakeContext("pockai")),
-            new NoticesCard(MakeContext("notices")),
-            new TimetableCard(MakeContext("timetable"))
-        };
+        ICard[] cards = single != null ? new[] { single } : CardCatalog.Create(MakeContext);
         _registry = new CardRegistry(cards);
         foreach (var card in cards)
         {
@@ -490,7 +481,6 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         SaveBounds();
         _ready = false;
         CloseCompanions();
-        StopSidebar();
         _presentationMode?.Detach();
         if (_single == null)
         {
@@ -512,7 +502,6 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             _layer.Reassert();
         }
 
-        if (Sidebar && _sidebarArea != _position.GetWorkingArea()) LayoutSidebar();
         CurrentCard()?.OnTick();
     }
 
@@ -531,7 +520,6 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         {
             "swipe" => new SwipeCardsMode(this, _registry),
             "multi" => new MultiWindowMode(this, _single ?? EnabledCards()[0]),
-            "sidebar" => new NormalStackMode(this, _registry, sidebar: true),
             _ => new NormalStackMode(this, _registry)
         };
 
@@ -547,9 +535,6 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         if (Multi) RestoreCardPlacement(mode.CurrentCardId!);
         mode.Attach();
         if (Multi) SyncCompanions();
-        if (Sidebar) StartSidebar();
-        if (_cardMap.TryGetValue("pockai", out var ai) && ai is PockAiCard pock)
-            pock.FindControl<Button>("ExpandButton")!.IsVisible = !Sidebar;
     }
 
     /// <summary>
@@ -571,7 +556,6 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         _position.StopStartupCorrection();
         Sheets.Reset();
         CloseCompanions();
-        StopSidebar();
         RescaleOff();
         _scaleAnimVersion++;
         _springAnimating = false;
@@ -608,7 +592,6 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// </param>
     public void ApplySizeForCurrentMode(bool force = false)
     {
-        if (Sidebar) { if (force) LayoutSidebar(); return; }
         if (Multi) return;
         var card = CurrentCard();
         if (_collapsed || !_ready || card is null)
@@ -698,7 +681,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     /// </summary>
     private bool RequestCardScale(ICard card, bool scale)
     {
-        if (Sidebar || _collapsed || !_ready || !ReferenceEquals(CurrentCard(), card))
+        if (_collapsed || !_ready || !ReferenceEquals(CurrentCard(), card))
         {
             return false;
         }
@@ -917,7 +900,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         // （正常态标题栏不可拖，一旦出屏就再也拉不回来——「卡在右边」的来源）。
         // 收起态有自己的拖动钳制（允许半露 40px），这里不管；拖动期也不管（0.10.1 抑制）。
         // EnsureOnScreen 内部 SetPosition 会再触发本事件，第二次已在界内 no-op，无死循环。
-        if (_ready && !Sidebar && !_collapsed && !_drag.IsDragging && !_position.IsSnapping && !_springAnimating)
+        if (_ready && !_collapsed && !_drag.IsDragging && !_position.IsSnapping && !_springAnimating)
         {
             _position.EnsureOnScreen(fullyVisible: true);
         }
@@ -932,7 +915,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         // 拖动中不启动归位计时器：拖一半慢下来 250ms 就会把窗口吸到右缘，
         // 继续拖又跳回（0.10.1 修「停一下就跳」）；松手 SaveBounds 统一收尾
         // 0.11.0.0-dev.1：PockAi 放大是临时态，动画中 / 放大中都不落盘
-        if (Sidebar || !_ready || _position.IsSnapping || _drag.IsDragging || _cardScaled || _springAnimating)
+        if (!_ready || _position.IsSnapping || _drag.IsDragging || _cardScaled || _springAnimating)
         {
             return;
         }
@@ -954,8 +937,15 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
     public void SaveBounds(bool force = false)
     {
         // 0.11.0.0-dev.1：放大态是临时尺寸，绝不写进配置（否则下次启动窗口变大）
-        if (_cardScaled || _springAnimating || Sidebar || !_ready) return;
-        if (Multi) { SaveCardPlacement(); return; }
+        if (_cardScaled || _springAnimating || !_ready) return;
+        if (Multi)
+        {
+            // 0.12.0.2（BUGS-2026-12-26 Bug1）：force（用户拖动收尾）要停掉启动校正，
+            // 否则前 5 秒内摆好的位置会被校正弹回存档点（对应普通模式的 StopStartupCorrection）。
+            if (force) StopPlacementCorrection();
+            SaveCardPlacement(force);
+            return;
+        }
 
         // 0.10.7-dev：用户明确摆位 = 启动校正退场，否则前 5 秒内拖完会被校正弹回存档点
         if (force)
@@ -976,7 +966,12 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         }
 
         var compact = _compactActive && CurrentCard() is not null;
-        _position.Save(compact ? BoundsTarget.Compact : BoundsTarget.Normal, force);
+        // 0.12.0.2（BUGS-2026-12-12 #1）：课表态优先于紧凑态——课表卡下保存链路以前走 Normal，
+        // 把课表尺寸写进主尺寸，切回普通卡就缩不回去。
+        var target = _timetableSizeActive
+            ? BoundsTarget.Timetable
+            : compact ? BoundsTarget.Compact : BoundsTarget.Normal;
+        _position.Save(target, force);
     }
 
     /// <summary>从存档恢复展开态尺寸记录（启动时）。</summary>
@@ -1028,7 +1023,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             _ => WindowEdge.SouthEast
         };
 
-        if (Sidebar || _collapsed || _cardScaled || _springAnimating) return;
+        if (_collapsed || _cardScaled || _springAnimating) return;
         BeginResizeDrag(edge, e);
         e.Handled = true;
     }

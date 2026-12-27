@@ -6,6 +6,7 @@ using ClassIsland.Core.Attributes;
 using ClassIsland.Core.Enums.SettingsWindow;
 using ClassSidePocket.Models;
 using ClassSidePocket.Services.Ai;
+using ClassSidePocket.Services.Duty;
 using ClassSidePocket.Services.Settings;
 
 namespace ClassSidePocket.Views.Settings;
@@ -52,6 +53,15 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
 
     private void WireSliders()
     {
+        // 0.12.0.2（BUGS-2026-12-12 #5）：AI 卡字号缩放读数（数值随「保存」按钮写回，AI 区是手动保存）
+        AiFontScaleSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Slider.ValueProperty)
+            {
+                AiFontScaleValueText.Text = $"{AiFontScaleSlider.Value:0.00}×";
+            }
+        };
+
         ClockSizeSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property == Slider.ValueProperty)
@@ -120,6 +130,7 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         WeatherSizeSlider.Value = Math.Clamp(clock.WeatherFontSize, 8, 32);
 
         LoadTimetable(timetable);
+        LoadDuty();
         LoadAi(settings);
 
         ClockSizeValueText.Text = $"{ClockSizeSlider.Value:0}";
@@ -142,9 +153,39 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         TomorrowModeCombo.SelectedIndex = Math.Clamp(timetable.TomorrowMode, 0, 2);
     }
 
+    private void LoadDuty()
+    {
+        FeatureDutyCheck.IsChecked = Settings?.Features.Duty == true;
+        DutyModeCombo.SelectedIndex = Math.Clamp(Settings?.Duty.DisplayMode ?? 0, 0, 2);
+        RefreshDutyStatus();
+    }
+
+    private void RefreshDutyStatus()
+    {
+        var status = DutyIslandBridge.Refresh();
+        DutyStatusText.Text = status.Summary;
+    }
+
+    private void DutyDetect_OnClick(object? sender, RoutedEventArgs e)
+        => RefreshDutyStatus();
+
+    private void DutyOpenSettings_OnClick(object? sender, RoutedEventArgs e)
+    {
+        if (!DutyIslandBridge.OpenSettingsPage())
+        {
+            DutyStatusText.Text = "打不开 DutyIsland 设置页";
+        }
+    }
+
     private void LoadAi(PocketSettings settings)
     {
         var ai = settings.Ai;
+
+        // 0.12.0.2（BUGS-2026-12-12 #5）：AI 卡字号缩放（只影响两张 AI 卡）
+        // 0.12.0.3：读数与写回都按两位小数取整——滑条吸附 0.05 步进会产生 1.1500000000000001 这类尾差，
+        // 落进存档后既难看又会让设置审计的「存档 == 界面」比对失配。
+        AiFontScaleSlider.Value = Math.Round(Math.Clamp(ai.FontScale, 0.85, 1.35), 2);
+        AiFontScaleValueText.Text = $"{AiFontScaleSlider.Value:0.00}×";
 
         EnablePock.IsChecked = ai.PockAi.Enabled;
         ReasoningPreference.ItemsSource = AiSettingsSheet.ReasoningLabels;
@@ -254,6 +295,7 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         clock.WeatherFontSize = WeatherSizeSlider.Value;
 
         ApplyTimetableLive(settings);
+        ApplyDutyLive(settings);
 
         plugin.SaveSettings();
         plugin.ApplyRuntimeSettings();
@@ -294,6 +336,17 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         timetable.HideFinishedLessons = HideFinishedCheck.IsChecked == true;
         timetable.NameStyle = NameStyleCombo.SelectedIndex;
         timetable.TomorrowMode = Math.Clamp(TomorrowModeCombo.SelectedIndex, 0, 2);
+    }
+
+    /// <summary>值日生段的写回：功能开关 + 显示模式。</summary>
+    private void ApplyDutyLive(PocketSettings settings)
+    {
+        if (FeatureDutyCheck.IsChecked is { } enabled)
+        {
+            settings.Features.Duty = enabled;
+        }
+
+        settings.Duty.DisplayMode = Math.Clamp(DutyModeCombo.SelectedIndex, 0, 2);
     }
 
     private void ApplyTimetableSize_OnClick(object? sender, RoutedEventArgs e)
@@ -398,6 +451,8 @@ public partial class PocketCardsSettingsPage : SettingsPageBase
         var backend = (AiBackend)Math.Clamp(AiBackendCombo.SelectedIndex, 0, 2);
         ai.Backend = backend;
         ai.PockAi.Enabled = EnablePock.IsChecked == true;
+        // 0.12.0.2（BUGS-2026-12-12 #5）：AI 卡字号缩放随手动保存一起写回
+        ai.FontScale = Math.Round(Math.Clamp(AiFontScaleSlider.Value, 0.85, 1.35), 2);
         ai.PockAi.ReasoningLevel = AiSettingsSheet.ReasoningValues[Math.Max(0, ReasoningPreference.SelectedIndex)];
         ai.AllowWebSearch = AiSettingsSheet.SearchValue(SearchPreference.SelectedIndex);
         // 旧字段同步维护，回滚旧版本时「跟随 AIIsland」不丢

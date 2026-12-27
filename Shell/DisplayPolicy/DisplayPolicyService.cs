@@ -33,7 +33,8 @@ public sealed class DisplayPolicyService(
     Func<Window?> window,
     Action? onShown = null,
     Func<bool>? isBusy = null,
-    IDockController? dock = null)
+    IDockController? dock = null,
+    Func<(int Mode, int Behavior)>? policy = null)
 {
     private ILessonsService? _lessons;
     private bool _lastMainVisible = true;
@@ -52,11 +53,23 @@ public sealed class DisplayPolicyService(
     /// </summary>
     private bool _dockSuppressed;
 
+    /// <summary>
+    /// 本节课不再自动隐藏（0.12.0.2，BUGS-2026-12-26 Bug2）：上课中用户从托盘 / 把手唤醒窗口
+    /// = 明确意图，不置位的话 60ms 轮询的 case 1 会立刻把窗口再藏回去。上课事件重入时重置。
+    /// </summary>
+    private bool _hiddenSuppressed;
+
     /// <summary>设置 / 清除「用户手动隐藏」标志（PocketPlugin.ShowPocket / HidePocket 调用）。</summary>
     public void SetUserHidden(bool hidden) => _userHidden = hidden;
 
     /// <summary>用户明确摆位（拖动收尾）后调用：本节课不再自动收边，下课 / 下次上课时重置。</summary>
     public void SuppressDockForCurrentClass() => _dockSuppressed = true;
+
+    /// <summary>本节课是否已被用户压制自动收边（Peek 的 800ms 自动收回前要查）。</summary>
+    public bool IsDockSuppressed => _dockSuppressed;
+
+    /// <summary>用户手动唤醒（托盘「显示」/ 点击把手）后调用：本节课不再自动隐藏。</summary>
+    public void SuppressHiddenForCurrentClass() => _hiddenSuppressed = true;
 
     // 60ms：一次属性读 + 一次枚举比较，成本可忽略；与 ATI FollowHost 的 50ms 同档
     private readonly DispatcherTimer _mainWindowTimer = new() { Interval = TimeSpan.FromMilliseconds(60) };
@@ -64,10 +77,14 @@ public sealed class DisplayPolicyService(
     private Window? Win => window();
     private PocketSettings? S => settings();
 
-    private int DisplayMode => Math.Clamp(S?.DisplayMode ?? 1, 0, 2);
+    private int DisplayMode => policy?.Invoke().Mode is { } mode
+        ? Math.Clamp(mode, 0, 2)
+        : Math.Clamp(S?.DisplayMode ?? 1, 0, 2);
 
     /// <summary>「自定义」策略下的上课行为：0 保持显示 / 1 自动隐藏 / 2 收到屏幕右缘。默认 1 兼容老存档。</summary>
-    private int ClassBehavior => Math.Clamp(S?.ClassBehavior ?? 1, 0, 2);
+    private int ClassBehavior => policy?.Invoke().Behavior is { } behavior
+        ? Math.Clamp(behavior, 0, 2)
+        : Math.Clamp(S?.ClassBehavior ?? 1, 0, 2);
 
     /// <summary>
     /// 订阅宿主的上课 / 课间 / 放学事件，启动主界面轮询。窗口 OnLoaded 时调用。
@@ -146,6 +163,7 @@ public sealed class DisplayPolicyService(
     private void OnClassStarted(object? sender, EventArgs e)
     {
         _dockSuppressed = false; // 新一节课重新允许自动收边
+        _hiddenSuppressed = false; // 新一节课重新允许自动隐藏
         SyncClassVisibility();
     }
 
@@ -224,7 +242,7 @@ public sealed class DisplayPolicyService(
                 break;
 
             case 1: // 自动隐藏（0.10.8 及以前 mode 2 的原语义）
-                if (win.IsVisible)
+                if (win.IsVisible && !_hiddenSuppressed)
                 {
                     win.Hide();
                 }

@@ -98,7 +98,7 @@ public sealed class CspTrayIcon : IDisposable
     /// <summary>根据窗口当前可见性刷新「显示 / 隐藏」两菜单项的可用性。</summary>
     private void RefreshToggleItems()
     {
-        var visible = _plugin.MainWindow is { IsVisible: true };
+        var visible = _plugin.IsPocketVisible;
         if (_showItem is not null)
         {
             _showItem.IsEnabled = !visible;

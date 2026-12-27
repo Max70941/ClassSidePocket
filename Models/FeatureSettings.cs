@@ -23,4 +23,7 @@ public class FeatureSettings
 
     /// <summary>课表（0.10-dev 新增），默认关闭。</summary>
     public bool Timetable { get; set; }
+
+    /// <summary>值日生名单（DutyIsland 数据源，0.12.0.6 新增），默认关闭。</summary>
+    public bool Duty { get; set; }
 }

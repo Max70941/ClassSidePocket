@@ -28,7 +28,7 @@
 
 ## 功能一览
 
-### 卡片（6 张）
+### 卡片（7 张）
 
 | 卡片 | 说明 |
 |---|---|
@@ -38,8 +38,9 @@
 | **AI 问答** | 三种数据来源互不干扰：**自定义 API**（OpenAI Chat Completions 兼容）/ **跟随 AIIsland 配置**（实时读 `aisettings.json`，对方换 Key 自动跟上）/ **直连 AIIsland 公开 API**（1.9.0.0+，Key 与模型由 AIIsland 管理；0.11.0.2 起 PockAi 可把任务 / 文件 / 截图投递给岛上助手执行；0.11.0.3 起普通问答支持信息不足时的选项追问）。启动时只读检测 AIIsland 安装状态与版本（可关）；token 限额；PIN 解锁保护；回复支持 Markdown 渲染（加粗 / 斜体 / 行内代码 / 列表 / 代码块，可在设置里开关）。AIIsland 2.0.0.0+ 用户可在设置里启用隐藏形态 **PockAi 问答**（详见版本迭代 0.11.0.0-dev.1） |
 | **通知事项** | 事件清单 + 发送到 ClassIsland 提醒；支持**每节课下课循环提醒**——每条通知可三选一：直到第 N 节课（0 = 全天）/ 在 N 节课后结束 / 直到某时刻前，并可勾选「明天仍然提醒」 |
 | **课表** | 当天完整课表：当前节强调色高亮 + 行内实时进度条、课间行独立倒计时、可隐藏已结束节次、放学后按设置切到明天课表 |
+| **值日生** | 读取 DutyIsland 当前值日表，按模板顺序列出岗位与值日生，未排班岗位灰显；**标准 / 极简 / 完整**三种显示模式（完整档带**明天预览**）。纯反射接入，不依赖 DutyIsland 程序集，没装或没启用时显示空态并提供「打开 DutyIsland 设置」入口 |
 
-课表卡的判定逻辑集中在纯函数层（`TimetableDataBuilder` / `NoticeReminderEvaluator`），视图与数据分离，便于扩展新视图与单元测试。
+课表卡的判定逻辑集中在纯函数层（`TimetableDataBuilder` / `NoticeReminderEvaluator`），视图与数据分离，便于扩展新视图与单元测试。值日生的「明天预览」同样走纯函数：按 DutyIsland 的轮换规则（逐日 / 每 N 天、跳周末、未开课日是否轮换）复算明天落到哪一组，只读推演、不写回对方状态。
 
 ### 卡片实拍
 
@@ -124,6 +125,7 @@ ClassSidePocket/
 │   ├── PocketSettings.cs        根设置（ConfigVersion = 10，呈现模式 key）
 │   ├── NoticeItem.cs            通知事项 + 循环提醒结束条件字段
 │   ├── TimetableSettings.cs     课表卡设置（视图/高亮/明天课表/专用尺寸）
+│   ├── DutySettings.cs          值日生卡设置（显示模式）
 │   └── …                        外观 / 排版 / 快捷方式 / 面板动作 / AI 等
 ├── Messaging/
 │   └── PocketBus.cs             进程内强类型消息总线 + Messages.cs 消息契约
@@ -132,6 +134,7 @@ ClassSidePocket/
 │   ├── CardContext.cs           卡片运行环境（总线 / 弹层 / 状态栏 / 画刷字号）
 │   ├── TimeCard / ShortcutsCard / PanelCard / AiCard / NoticesCard
 │   ├── TimetableCard            课表卡（完整课表视图）
+│   ├── DutyCard                 值日生卡（标准 / 极简 / 完整三形态 + 明天预览）
 │   └── Timetable/
 │       ├── TimetableDataBuilder.cs   课表纯数据层（状态码比对，可单测）
 │       └── TimetableViews.cs         ITimetableView 视图接口 + 完整视图
@@ -149,16 +152,17 @@ ClassSidePocket/
 │   └── Bridge/                  宿主桥（跳转 ClassIsland 设置页等）
 ├── Services/
 │   ├── Ai/                      OpenAI 兼容调用 + AIIsland 配置跟随（aisettings.json）
+│   ├── Duty/                    DutyIsland 反射桥（探测 / 读值日表 / 明天轮换只读推演）
 │   ├── Notifications/           ClassIsland 提醒提供方 + 下课循环提醒判定（纯函数）
 │   └── Tray/                    ClassIsland 托盘「更多选项」菜单注册
 ├── Components/                  ClassIsland 主界面组件（Pocket 通知）
 ├── Oobe/                        首次启动引导档位逻辑（light / standard / full）
 ├── Views/
-│   ├── OobeWindow               OOBE 引导窗口
+│   ├── OobeWindow               OOBE 引导窗口（参照黑板贴的窗口骨架与动画，CSP 自己的亚克力外观）
 │   ├── PocketWindow*            主窗口（本体 / 收起展开 / 主题外观 / 通知条动画）
 │   └── Settings/
 │       ├── PocketMainSettingsPage    主设置（呈现模式 / 外观 / 窗口 / 字体 / 卡片开关）
-│       └── PocketCardsSettingsPage   卡片设置（通用 / 通知与提醒 / AI 问答 / 课表 四标签）
+│       └── PocketCardsSettingsPage   卡片设置（通用 / 通知与提醒 / AI 问答 / 课表 / 值日生 五标签）
 ├── verification/pockettest/     逻辑回归测试
 ├── verification/headless/       Avalonia 无头渲染和桌面卡片交互测试
 ├── package.sh                   一键构建并打包 .cipx（含 XAML 编译产物闸门）
@@ -173,7 +177,7 @@ ClassSidePocket/
 
 - **主设置** 可选择呈现模式、主题、磨砂背景、字体、字号与文字颜色，也可管理卡片开关和托盘入口。
 - **窗口设置** 在主设置的「窗口大小与位置」中打开。可调整尺寸、停靠、层级、收起图标和上课时的显示策略。独立窗口记忆各卡片的位置和大小，侧边栏宽度在「呈现模式」中设置。
-- **卡片设置** 包含通用、通知与提醒、AI 问答、课表四页。通用页可设下课提示和时钟。通知页设循环提醒的默认值，单条通知可从「⋯」单独调整。
+- **卡片设置** 包含通用、通知与提醒、AI 问答、课表、值日生五页。通用页可设下课提示和时钟。通知页设循环提醒的默认值，单条通知可从「⋯」单独调整。值日生页可开关卡片、切换显示模式，并查看 DutyIsland 连接状态（「重新检测」）或直接「打开 DutyIsland 设置」。
 - **AI 问答** 可选择数据来源、联网偏好与 Agent 思考强度，设置自定义 API、用量限额和问答 PIN。卡片内的设置还可调整 Markdown、放大倍数、工具按钮、文件拖放和追问。
 - 设置页沿用 ClassIsland 背景。原有分组图标在深色模式下显示白色，在浅色模式下显示黑色。当前分类用主题强调色和滑动下划线标出。
 - 动画跟随 ClassIsland。禁用时直接切换，标准档保留控件反馈、分组展开和切页动画，华丽档再启用宿主的逐项入场。
@@ -225,6 +229,8 @@ dotnet verification/headless/bin/Release/net8.0/pockheadless.dll --cards --audit
 
 | 版本 | 要点 |
 |---|---|
+| **0.12.0.3**（本地构建，未发布） | **修复轮**：PockAi 加锁界面「解锁」按钮深色主题下看不清（补主按钮样式）；「AI 卡字体大小」滑条纳入设置审计并消除落档浮点尾差；多窗口位置防线抽成纯函数并加入逻辑回归（14 项），防止后续改动再次绕开。侧边栏重构蓝图见 [`docs/SIDEBAR-重构蓝图.md`](docs/SIDEBAR-重构蓝图.md) |
+| **0.12.0.2**（本地构建，未发布） | **修复轮**：窗口模式位置记忆补齐三道防线（重启不再跳左上角）、上课收边 / 隐藏支持点击唤醒并保持到下课、PockAi 思考过程恢复打字机式累积、直连 AIIsland 带上对话历史、课表尺寸不再污染主尺寸、收起图标大小跟随分辨率、AI 卡字号可调（0.85~1.35，放大再 +10%）。根因与实施记录见 [`docs/BUGS-2026-12-26.md`](docs/BUGS-2026-12-26.md) |
 | **0.11.0.3-dev1**（已发布） | **PockAi AskUser（澄清型）**：信息不足时模型输出 `<ask>` 块，PockAi 剥离协议后渲染成选项覆盖层（问题 + 最多 4 项 + 一句「选完后」说明），点选把「原请求 + 提问 + 选择」拼成自包含续接消息继续对话；原始 JSON 不进 UI；流式半截块、坏 JSON、无选项、大小写、思考干扰均已容错；设置可关。Agent 模式仍无 AskUser（增强层无该接口），审批只能去岛上确认 |
 | **桌面卡片重构**（[qbw101](https://github.com/qbw101) · [PR #1](https://github.com/Max70941/ClassSidePocket/pull/1)，已合并） | **窗口与材质**：圆角窗口优先使用 Windows 桌面亚克力——Win11 22H2+ 由系统合成器接管（按版本三级降级：DWM 系统材质 → Avalonia 经典 acrylic → 纯色背景），切卡按钮移到标题栏并加入淡入动画；**卡片布局**：时钟 / 快捷方式 / 控制面板 / 问答 / 通知 / 课表全面重排，字重与对比度提升，快捷方式按字号自动减列，时间卡新增月历 / 周历切换；**交互**：卡片内设置面板上浮淡入 / 下移淡出、Esc 收起、焦点还原；**配色**：两张问答卡文字颜色全部主题化（硬编码白字 → `OnAccentBrush`），修复文字与背景融合的问题；**输入框**：自动换行 + 限高（Enter 仍为真换行）；顺手修复打开 AI 设置后直接保存可能重置数据来源和解锁方式的问题 |
 | **0.11.0.2-dev1**（开发版，未发布） | **PockAi Agent 任务**：输入框左侧新增机器人按钮（设置可关、默认开），点按切换「任务交给岛上助手执行」——走增强接口 `RunAgentAsync`，工具 / 工作区 / MCP 沿用岛上助手配置；**文件按绝对路径投递**（最多 5 个，文本 / 代码 / PDF / Office / 图片），截屏走 `Screenshots` 通道；进度事件实时渲染（思考增量、回答快照、工具行按 `ToolCallId` 配对）；**审批引导**按 `ApprovalSource` 分流（`ApiDialog` → 「知道了」，`Assistant` → 「去岛上助手确认」）；Agent 保存的文件在气泡内可点击打开；失败状态翻译成可读提示（Busy / NotConfigured / AuthorizationDenied 等）。依赖 AIIsland 2.1.0-alpha.10+ 增强接口，缺接口时明确提示、普通问答不受影响 |

@@ -34,12 +34,29 @@ public partial class PocketWindow
     private PixelRect _dragArea;    // 拖动中的钳制区缓存（跨屏才重查，不反复敲 Win32）
 
     /// <summary>收起后小方块的边长（DIP），可在设置里改。</summary>
-    private double CollapsedSize => Math.Clamp(_plugin.Settings.CollapsedSize, 36, 160);
+    /// <summary>
+    /// 收起态小方块边长（DIP）。存档 -1 = 跟随屏幕分辨率（0.12.0.2，BUGS-2026-12-12 #3）：
+    /// 以 62 DIP 为 1080p 基准、按工作区高度等比缩放。判定必须在 Clamp 之前——Clamp 会把 -1 夹成 36。
+    /// </summary>
+    private double CollapsedSize
+    {
+        get
+        {
+            var raw = _plugin.Settings.CollapsedSize;
+            if (raw > 0)
+            {
+                return Math.Clamp(raw, 36, 160);
+            }
+
+            var area = _position.GetWorkingArea();
+            var heightDip = area.Height / Math.Max(0.1, _position.Scaling);
+            return Math.Clamp(62 * heightDip / 1080, 36, 160);
+        }
+    }
 
     private void Collapse_OnClick(object? sender, RoutedEventArgs e)
     {
-        if (Sidebar) SlideSidebar(false);
-        else SetCollapsed(true, true);
+        SetCollapsed(true, true);
     }
 
     private void Collapsed_OnPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -151,7 +168,7 @@ public partial class PocketWindow
     private void DragHandle_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         var point = e.GetCurrentPoint(this);
-        if (Sidebar || _collapsed || !point.Properties.IsLeftButtonPressed)
+        if (_collapsed || !point.Properties.IsLeftButtonPressed)
         {
             return; // 右键放行冒泡给 TitleBar_OnPointerPressed（开模式下拉框）
         }
@@ -441,7 +458,6 @@ public partial class PocketWindow
     /// </summary>
     public void ApplyCollapsedSizeImpl()
     {
-        if (Sidebar) return;
         foreach (var child in _companions.Values) child.ApplyCollapsedSizeImpl();
         if (!_collapsed)
         {

@@ -1,0 +1,212 @@
+<ci:SettingsPageBase xmlns="https://github.com/avaloniaui"
+                     xmlns:local="using:ClassSidePocket.Views.Settings"
+                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                     xmlns:ci="http://classisland.tech/schemas/xaml/core"
+                     x:Class="ClassSidePocket.Views.Settings.PocketSidebarSettingsPage"
+                     Background="Transparent" FontSize="13">
+
+    <ci:SettingsPageBase.Styles>
+        <Style Selector="TextBlock.section">
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Margin" Value="0,0,0,2" />
+        </Style>
+        <Style Selector="TextBlock.label">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+        </Style>
+        <Style Selector="TextBlock.tip">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Opacity" Value="0.62" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,4,0,0" />
+        </Style>
+        <Style Selector="Border.card">
+            <Setter Property="Background" Value="#0F808080" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="16,14" />
+            <Setter Property="Margin" Value="0,6,0,0" />
+        </Style>
+        <StyleInclude Source="avares://ClassSidePocket/Views/Settings/SettingsStyles.axaml" />
+    </ci:SettingsPageBase.Styles>
+
+    <ScrollViewer Background="Transparent" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="960" HorizontalAlignment="Stretch" Spacing="4" Margin="14,10,14,28">
+
+            <!-- 未开启侧边栏时的提示 -->
+            <Border Name="DisabledCard" Classes="card" IsVisible="False">
+                <StackPanel Spacing="8">
+                    <TextBlock Classes="section" Text="侧边栏还没有开启" />
+                    <TextBlock Classes="tip" Margin="0"
+                               Text="先到「ClassSidePocket」主设置里打开侧边栏，这里才会显示它的专属设置。侧边栏可以和普通模式、卡包模式同时开着。" />
+                    <Button Name="EnableButton" Classes="pill primary" Content="立即开启侧边栏"
+                            HorizontalAlignment="Left" Click="Enable_OnClick" />
+                </StackPanel>
+            </Border>
+
+            <StackPanel Name="Body" Spacing="4">
+
+                <!-- ============ 尺寸 ============ -->
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="section" Text="尺寸" />
+                        <TextBlock Classes="tip" Margin="0" Text="侧边栏永远贴屏幕右缘，位置不存档；这里改的是它自己的大小。" />
+
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="宽度" />
+                            <Slider Grid.Column="1" Name="WidthSlider" Minimum="240" Maximum="720" TickFrequency="10" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="WidthText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                        <CheckBox Name="FillHeightCheck" Content="高度撑满工作区（关掉后用下面的自定义高度）" />
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="自定义高度" />
+                            <Slider Grid.Column="1" Name="HeightSlider" Minimum="260" Maximum="1600" TickFrequency="20" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="HeightText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="上方留白" />
+                            <Slider Grid.Column="1" Name="TopMarginSlider" Minimum="0" Maximum="120" TickFrequency="4" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="TopMarginText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="下方留白" />
+                            <Slider Grid.Column="1" Name="BottomMarginSlider" Minimum="0" Maximum="120" TickFrequency="4" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="BottomMarginText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="圆角" />
+                            <Slider Grid.Column="1" Name="RadiusSlider" Minimum="0" Maximum="28" TickFrequency="2" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="RadiusText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ 层级 ============ -->
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="section" Text="层级" />
+                        <TextBlock Classes="tip" Margin="0" Text="桌面层：贴在主窗口正后方，普通窗口会盖住它，桌面图标压不到它。" />
+                        <Grid ColumnDefinitions="190,*">
+                            <TextBlock Classes="label" Text="所在层级" />
+                            <ComboBox Grid.Column="1" Name="LayerCombo" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="桌面层（默认）" />
+                                <ComboBoxItem Content="壁纸层（预留，目前同桌面层）" />
+                                <ComboBoxItem Content="普通层（不贴桌面也不置顶）" />
+                                <ComboBoxItem Content="始终置顶" />
+                            </ComboBox>
+                        </Grid>
+                        <CheckBox Name="RaiseCheck" Content="鼠标碰到屏幕右缘时临时浮到最上层（移开沉回去）" />
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ 上课与收回 ============ -->
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="section" Text="上课与收回" />
+                        <TextBlock Classes="tip" Margin="0" Text="只管侧边栏，不影响主窗口的上课行为。" />
+                        <Grid ColumnDefinitions="190,*">
+                            <TextBlock Classes="label" Text="上课时" />
+                            <ComboBox Grid.Column="1" Name="ClassCombo" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="保持把手（推荐）" />
+                                <ComboBoxItem Content="完全隐藏" />
+                                <ComboBoxItem Content="不受上课影响，照常展开" />
+                            </ComboBox>
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="自动收回延迟" />
+                            <Slider Grid.Column="1" Name="DelaySlider" Minimum="200" Maximum="3000" TickFrequency="50" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="DelayText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ 外观 ============ -->
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="section" Text="外观" />
+                        <Grid ColumnDefinitions="190,*">
+                            <TextBlock Classes="label" Text="主题" />
+                            <ComboBox Grid.Column="1" Name="ThemeCombo" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="跟随主设置" />
+                                <ComboBoxItem Content="浅色" />
+                                <ComboBoxItem Content="深色" />
+                                <ComboBoxItem Content="跟随系统" />
+                            </ComboBox>
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="不透明度" />
+                            <Slider Grid.Column="1" Name="OpacitySlider" Minimum="20" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="OpacityText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="字号缩放" />
+                            <Slider Grid.Column="1" Name="FontScaleSlider" Minimum="0.8" Maximum="1.4" TickFrequency="0.05" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="FontScaleText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*">
+                            <TextBlock Classes="label" Text="磨砂玻璃" />
+                            <CheckBox Grid.Column="1" Name="AcrylicCheck"
+                                      Content="启用亚克力磨砂背景（Windows 10/11）" />
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*,56">
+                            <TextBlock Classes="label" Text="背景图片模糊" />
+                            <Slider Grid.Column="1" Name="BlurSlider" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" />
+                            <TextBlock Grid.Column="2" Name="BlurText" Classes="label" HorizontalAlignment="Right" />
+                        </Grid>
+                        <TextBlock Text="侧边栏背景图" Classes="label" FontWeight="SemiBold" Margin="0,10,0,2" />
+                        <TextBox Name="BackgroundPathBox" IsReadOnly="True" Watermark="未选择图片（与卡片背景图各存各的）" />
+                        <WrapPanel Orientation="Horizontal" LineSpacing="6" ItemSpacing="8" Margin="0,6,0,0">
+                            <Button Name="PickBackgroundButton" Classes="mini" Content="导入图片…"
+                                    Click="PickBackground_OnClick" />
+                            <Button Name="DemoBackgroundButton" Classes="mini" Content="用示例背景"
+                                    Click="DemoBackground_OnClick" />
+                            <Button Name="ClearBackgroundButton" Classes="mini" Content="清除"
+                                    Click="ClearBackground_OnClick" />
+                        </WrapPanel>
+                        <TextBlock Classes="tip"
+                                   Text="磨砂与圆角按系统自动分级：Windows 11 交给合成器，Win10 与其它系统退回兼容材质或纯色。背景图只影响侧边栏，不会改卡片的。" />
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ 底部：控制台 / 启动台 ============ -->
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="section" Text="底部：控制台 / 启动台" />
+                        <TextBlock Classes="tip" Margin="0"
+                                   Text="控制台 = 管理卡片的小按钮；启动台（简约模式）只启动程序，样式接近黑板贴。两者可以随时在侧边栏底部切换。" />
+                        <Grid ColumnDefinitions="190,*">
+                            <TextBlock Classes="label" Text="默认显示" />
+                            <ComboBox Grid.Column="1" Name="ViewCombo" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="控制台" />
+                                <ComboBoxItem Content="启动台（简约模式）" />
+                            </ComboBox>
+                        </Grid>
+                        <Grid ColumnDefinitions="190,*">
+                            <TextBlock Classes="label" Text="启动项排列" />
+                            <ComboBox Grid.Column="1" Name="LayoutCombo" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="大行列表（每行一个）" />
+                                <ComboBoxItem Content="图标网格" />
+                                <ComboBoxItem Content="胶囊小按钮" />
+                            </ComboBox>
+                        </Grid>
+                        <CheckBox Name="BottomBarCheck" Content="启动台显示底部工具条（时钟 / 启动项 / 设置 / 收回）" />
+                        <TextBlock Classes="tip"
+                                   Text="启动项与「快捷方式」卡片共用同一份数据；图标有系统图标就用系统图标，没有才用首字色块。" />
+                    </StackPanel>
+                </Border>
+
+                <!-- ============ 恢复默认 ============ -->
+                <Border Classes="card">
+                    <StackPanel Spacing="8">
+                        <TextBlock Classes="section" Text="恢复默认" />
+                        <TextBlock Classes="tip" Margin="0"
+                                   Text="把侧边栏的尺寸、层级、上课行为、外观、底部视图与卡片布局全部恢复成默认值（侧边栏开关保持不动）。" />
+                        <Button Name="ResetButton" Classes="pill" Content="恢复侧边栏默认设置"
+                                HorizontalAlignment="Left" Click="Reset_OnClick" />
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</ci:SettingsPageBase>

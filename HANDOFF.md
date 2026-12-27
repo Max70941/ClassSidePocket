@@ -9,10 +9,10 @@
 
 | 项 | 值 |
 |---|---|
-| 当前版本 | 0.11.0.3-dev1（`manifest.yml`），适配 ClassIsland 2.1.0+ / PluginSdk 2.1.0 |
-| Git | 分支 `main`，已同步远程：`b2d7f43`（0.11.0.3-dev1）→ `5886cdb`（合并 PR #1，qbw101 桌面卡片重构）→ `7265647`（README 鸣谢）；Release `v0.11.0.3-dev1` 已正式发行 |
-| 验证状态 | 逻辑回归 128/128 通过（**必跑**）；无头渲染 126/126 通过（**可选增强验证**，见 §6）；**alpha.12 实机未验证**（Agent / 语音 / 审批 / AskUser 协议服从度） |
-| 待办 | 剩余 4 个已定位 bug（#4 输入框换行已被 PR #1 顺手修复）→ [`docs/BUGS-2026-12-12.md`](docs/BUGS-2026-12-12.md)；PockAi 形象系统一期 |
+| 当前版本 | **0.12.0.5**（`manifest.yml`，PR #2 合并后的 main + 四轮修复，本地构建未发 GitHub）；适配 ClassIsland 2.1.0+ / PluginSdk 2.1.0 |
+| Git | 分支 `main`：… → `5886cdb`（PR #1）→ PR #2（qbw101 多窗口 / 会话 / 动效 / 设置页重构）→ 本轮 0.12.0.2 修复（未推送） |
+| 验证状态 | 逻辑回归 **231/231** 通过（**必跑**，0.12.0.5 +24 项侧边栏专属设置纯函数）；无头卡片套件 **131/131**；设置页审计 **主设置 77 字段 + 侧边栏设置页 16 字段 × 两种布局** + 动效检查通过（可选增强验证，见 §6）；`--cards` 全量套件在 0.12.0.3 对照树上同样停在「Session metadata」（既有环境限制，非本轮回归）；**窗口几何 / 侧边栏层级类改动仍需实机复验** |
+| 待办 | 窗口模式重构「一主多副」（Bug5，形态已确认待开版）→ [`docs/BUGS-2026-12-26.md`](docs/BUGS-2026-12-26.md)；PockAi 形象系统一期；侧边栏已独立成板块（0.12.0.4）并有专属设置页 + 启动台（0.12.0.5，见 [`docs/SIDEBAR-重构蓝图.md`](docs/SIDEBAR-重构蓝图.md) §八 / §九），待实机验证清单见该文 |
 
 ---
 
@@ -63,6 +63,10 @@ verification/              pockettest（纯函数逻辑回归）+ headless（无
 | §2⑦ | 显示策略是**三态不是布尔**，退回布尔会丢掉「上课时隐藏」 | `DisplayPolicyService` |
 | 附 | 收边（上课收到右缘）位置是**临时态，绝不写入存档**——0.10.8 存档污染教训的直接应用 | `PocketWindow.Dock.cs` / `PositionStore.Save` |
 | 附 | 帧节拍间隔约 15.6ms，拿它做 `<16ms` 判断会稳定跳拍、锁 32fps（ATI 踩过的坑） | `DragPositionPacer` |
+| §2⑧ | **多窗口（multi / sidebar）必须走与普通模式同款的位置防线**：启动稳定期 + 无交集拒写 + 污染档判废 + 启动校正。PR #2 的 `SaveCardPlacement` 直接写档、且 `SpecialLayout` 下跳过 `BeginStartupCorrection` / `EnsureRestoredPosition` → 重启偶发跳 (0,0) | `PocketWindow.Layouts.cs` / `PositionStore` |
+| §2⑨ | 流式桥接与气泡层的约定：**sink 永远输出全量文本**（桥接闭包内自己累积），气泡只做覆盖显示。「快照优先 + 每个 answering 都清空缓冲」在 alpha.34 上让思考缓冲反复归零 → 气泡原地重复单字像乱码 | `AiStreamAccumulator` / `AiIslandBridge` / `PockAiCard` |
+| §2⑩ | AIIsland 公开层**不带历史**：直连轨道必须自己把 `_chatHistory` 折进 user 消息（`FoldHistoryForSingleTurn`），否则每轮都是全新一问一答（OpenAI 兼容轨道发整个 messages，不受影响） | `AiService` |
+| §2⑪ | 上课自动隐藏 / 收边都要有**本节课豁免**（`_dockSuppressed` / `_hiddenSuppressed`）：用户点击唤醒或托盘显示 = 明确意图，不置位的话 60ms 轮询 / Peek 的 800ms 计时器会立刻把它收回去；上课事件重入时重置 | `DisplayPolicyService` / `PocketWindow.Dock.cs` |
 
 ---
 
@@ -85,6 +89,9 @@ verification/              pockettest（纯函数逻辑回归）+ headless（无
 - 展开态拖动松手后要按形态二次钳制（展开整窗可见 / 收起保留 40px 半露），否则窗口大半出屏、标题栏热区跟着出屏，用户再也拖不回来。
 
 > ⚠️ 已知残留：收起浮窗重启后位置恢复仍不可靠（屏幕枚举失败时 `Restore` 直接短路）。见 bug 小结 #2。
+> **已于 0.12.0.2 修复**：`Restore` 枚举失败不再短路（退用任一工作区 / 1920×1040 兜底）、新增 `Screens.Changed` 防抖 400ms 重校、退出前强制 `SaveBounds(force: true)`。
+
+**multi / sidebar 模式的补充（0.12.0.2，BUGS-2026-12-26 Bug1）**：PR #2 的多窗口绕开了普通模式的整套管线——`SaveCardPlacement` 直接写 `CardWindows`（不过 SaveGate、无交集拒写），`SpecialLayout` 下跳过启动校正与二次校验，恢复时也没有污染档判废。于是 WM 抢位的瞬态 (0,0) 会直接进档，下次启动被原样恢复——这就是「位置记忆修过这么多次还是复发」的真相：**每次都在修普通模式管线，而用户实际用的是 multi 模式**。修复后三道闸全部补齐（红线 §2⑧），并新增 5 秒 × 10 次的轻量校正 `BeginPlacementCorrection`（拖动 / 弹层 / 收边时立即停；force 落盘时停校正，否则前 5 秒内摆好的位置会被弹回存档点）。
 
 ### 3.2 置底与闪烁
 
@@ -275,11 +282,16 @@ zip -q -r <name>-source.zip . \
 
 ## 9. 待办（猫的清单）
 
-1. **5 个已定位 bug，剩 4 个未修**（课表尺寸污染、收起位置恢复、收起大小自适应、AI 字号缩放；~~输入框换行~~ 已被 PR #1 的 `compose` 样式顺手修复）→ 详见 [`docs/BUGS-2026-12-12.md`](docs/BUGS-2026-12-12.md)，建议顺序 1 → 5 → 2 → 3；
+1. ~~5 个已定位 bug~~ **已全部收口（2026-12-26，0.12.0.2）**：课表尺寸污染（`BoundsTarget.Timetable`）、收起位置恢复（不短路 + 屏幕变化重校 + 退出补采集）、收起大小自适应（`-1` 哨兵 + 迁移 v11）、AI 字号缩放（`AiConfig.FontScale` + 卡片级 `AiFont()` + 设置页滑条）；输入框换行早被 PR #1 修复 → 详见 [`docs/BUGS-2026-12-12.md`](docs/BUGS-2026-12-12.md)；
 2. **PockAi 形象系统一期**（已出蓝图）：`.pocket`（改后缀的 ZIP，只读）加载器 + Skia 序列帧播放器 + 9 态联动（idle / thinking / speaking / ask / listening / working / happy / sad / curious）+ 内置默认形象 + 设置里「形象」选择器。**明确不走 Live2D**（原生库 + 商用许可 + 常驻内存）。二期拆层（耳/眼/屏脸独立层）、三期屏脸随流式节奏闪动；
 3. **实机验证 alpha.12**：Agent 任务、语音转写、审批引导、AskUser 协议服从度（不同模型差异大，不遵守时只会退化成普通回答）；
 4. ~~代码未提交~~ **已完成（2026-12-13）**：0.11.0.x 全部推送远程，PR #1 已合并；
 5. **AskUser 接口已结案（2026-12-13）**：qbw101 答复考虑过但因安全风险不开放——插件若能接收提问即可代答审批，「人在环上」的审批前提会被打破（配套防线：审批事件对插件只读、`ApprovalSource` 枚举无第三方、凭据输入不透传）。**自研 `<ask>` 文本协议（§5.3）即最终方案，不再等接口**；Agent 追问维持「新一轮任务」；
 6. 可排下版：闲置 API（`ParseReminderAsync` / `ChatWithImageStreamAsync` / `AIIslandChatOptions`）。
+7. **2026-12-26 · 五问题（BUGS-2026-12-26）：①~④ 已修复（0.12.0.2），⑤ 待实施**——①重启跳 (0,0)：multi 模式补齐 SaveGate / 无交集拒写 / 污染档判废 / 启动校正（红线 §2⑧）；②收边点击唤醒：新增 `WakeFromDock` + 本节课豁免，收边与隐藏两路都覆盖（红线 §2⑪）；③思考乱码：新增 `AiStreamAccumulator`，sink 恒为全量（红线 §2⑨）；④直连无上下文：`FoldHistoryForSingleTurn` 折叠历史（红线 §2⑩）。⑤窗口模式六缩小态：目标形态「一主多副 + 加号新建、副窗无收起态、关闭即消失」已确认，单独开版做。**详见 [`docs/BUGS-2026-12-26.md`](docs/BUGS-2026-12-26.md)（含实施记录）**；
+8. **0.12.0.2 实机验证清单**（无头测不出窗口几何，装机后逐项过）：位置记忆（普通启动 / 宿主重启 / 改分辨率后重启，multi 与普通模式各测）、收边点击唤醒与下节课复位、上课隐藏时托盘唤醒、收起图标大小在 4K 一体机上的观感、AI 字号滑条与 PockAi 放大态、思考过程打字机效果、直连模式连续追问的记忆。
+
+9. **2026-12-27 · 0.12.0.3 小尾巴修复轮（已完工）**：①AI 字号滑条纳入设置审计（77→78 字段，新旧两种布局 × 三种宽度全过），读数与写回统一 `Round(2)` 消除浮点尾差，审计比对加 double 容差；②PIN「解锁」按钮补 `pill primary`——根因比预想深一层：**pill 样式定义在 `PocketWindow` 的 `Window.Styles`，卡片级渲染（无头验证 / 非窗口宿主）拿不到**，主按钮退化成深底深字，已在 `PockAiCard.axaml` 自带一份一致定义（⚠️ 改窗口 pill 样式须同步）；③位置防线抽纯函数 `Shell/Position/CardPlacementGuard.cs`，`pockettest` 新增 14 项锁住落盘闸门与存档判废（回归 144→158）；④核实「把缩小后的悬浮窗图标改回原来的」这条老待办——新旧工程 `CollapsedGlyph` 的 `Data` 完全一致，**该待办已事实结案，无需处理**。
+10. **2026-12-27 · 侧边栏重构蓝图（只画图未动手）**→ [`docs/SIDEBAR-重构蓝图.md`](docs/SIDEBAR-重构蓝图.md)。现状：侧边栏不是独立模式类，是 `NormalStackMode(sidebar:true)` 变体 + `LayoutSidebar`/`SlideSidebar` 一层外壳；已与上课收边隔离（`DockToEdge` 开头 `if (Sidebar) return`）。七个问题：**S1 显示策略不认识侧边栏（上课隐藏会把整窗连把手一起藏掉）**、S2 把手与收边共用 `DockHandleBar`、S3 自动收回条件粗糙（850ms 固定、未覆盖拖动/审批/流式）、S4 单卡限制、S5 宽度两套上限且无拖拽、S6 几何每次重算无存档、S7 零行为测试。分五阶段（S1 止血隔离 → S2 状态机 → S5 测试网 → S3 体验 → S4 多卡），蓝图末尾列了 5 个待用户确认的问题。
 
 > （尾巴卷好）以上。本猫继续待命，新踩到的坑会接着记进来。

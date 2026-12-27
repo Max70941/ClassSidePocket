@@ -27,6 +27,10 @@ public partial class AiCard : UserControl, ICard
     private readonly List<(string Role, string Content)> _chatHistory = new();
     private bool _aiBusy;
 
+    /// <summary>AI 卡字号 = 窗口级资源 × FontScale（0.12.0.2，BUGS-2026-12-12 #5）。</summary>
+    private double AiFont(string key) =>
+        Math.Round(_ctx.GetFontSize(key) * Math.Clamp(_ctx.Plugin.Settings.Ai.FontScale, 0.85, 1.35), 1);
+
     /// <summary>正在进行的请求，用来实现「停止」。</summary>
     private CancellationTokenSource? _aiCts;
 
@@ -353,7 +357,7 @@ public partial class AiCard : UserControl, ICard
 
         var textBlock = new TextBlock
         {
-            FontSize = _ctx.GetFontSize("SidebarFontNormal"),
+            FontSize = AiFont("SidebarFontNormal"),
             Foreground = _ctx.GetBrush("SidebarForegroundBrush"),
             TextWrapping = TextWrapping.Wrap
         };
@@ -363,7 +367,7 @@ public partial class AiCard : UserControl, ICard
             // 代码块），气泡底色、前景等强调样式保持原样；可在 AI 设置里切回普通文本。
             var foreground = _ctx.GetBrush("SidebarForegroundBrush");
             textBlock.Foreground = foreground;
-            AiMarkdown.Build(textBlock, text, foreground);
+            AiMarkdown.Build(textBlock, text, foreground, AiFont("SidebarFontSmall"));
         }
         else
         {
