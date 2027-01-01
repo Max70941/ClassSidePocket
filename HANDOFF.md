@@ -10,9 +10,9 @@
 
 | 项 | 值 |
 |---|---|
-| 当前版本 | **0.12.0.8**（`manifest.yml`，可拖动 / 可缩放桌面卡片面板 + 独立侧边栏；本地构建，未推 GitHub）；适配 ClassIsland 2.1.0+ / PluginSdk 2.1.0 |
+| 当前版本 | **0.12.0.8**（`manifest.yml`，可拖动 / 可缩放桌面卡片面板 + 独立侧边栏；已发布 GitHub 预发行 `v0.12.0.8`）；适配 ClassIsland 2.1.0+ / PluginSdk 2.1.0 |
 | 这一版图什么 | 0.12.0.4 侧边栏独立成板块（自己的窗口 / 层级 / 上课行为）→ 0.12.0.5 侧边栏专属设置页 + 启动台 → 0.12.0.6 OOBE 重写 + 值日生卡（对接 DutyIsland）+ 侧边栏弹簧动画与独立外观 → 0.12.0.7 五问题修复（梯形把手双击呼出 / 默认置底 / 消频闪 / 启动 (0,0) / 编辑模式四圆钮缩放）→ 0.12.0.8 bug 检索修复（负坐标副屏位置记忆、空工作区不钳制、编辑缩放不被保存打断、托盘显示不拉侧边栏、主窗补建） |
-| Git | 最后公开 Release 为 `v0.11.0.3-dev1`；0.12 线在本地构建（0.12.0.2 起多轮修复均未推送；0.12.0.6 曾整理成 commit `5805768` 于 `/tmp/csp-gh-sync`，因 GitHub 授权只读未推成） |
+| Git | 最新预发行 Release 为 `v0.12.0.8`（tag 指向 commit `0a4bd82`，main 已同步 0.12.0.1~0.12.0.8 全部源码）；上一版 `v0.11.0.3-dev1` |
 | 验证状态 | 逻辑回归 **263/263** 通过（**必跑**）；无头卡片套件 **`--cards` 全程通过**（0.12.0.8 修掉过时断言后重新跑完）；设置页审计 **主设置 79 字段（modern + classic）+ 侧边栏设置页 19 字段**；专项分支 `--duty`（值日生三形态）/ `--edit`（编辑模式 on/off）/ `--oobe`（8 页）/ `--sidebar`（梯形把手 18 DIP 等）均通过；**窗口几何 / 层级 / 侧边栏呼出 / 负坐标副屏仍需实机复验** |
 | 待办 | 窗口模式重构「一主多副」（Bug5）→ [`docs/BUGS-2026-12-26.md`](docs/BUGS-2026-12-26.md)；PockAi 形象系统一期；侧边栏实施记录 / 待实机清单见 [`docs/SIDEBAR-重构蓝图.md`](docs/SIDEBAR-重构蓝图.md) §八~§十一；0.12.0.7 实机复验（见 §9） |
 
@@ -394,8 +394,8 @@ zip -q -r <name>-source.zip . \
 12. **2026-12-27 · 0.12.0.5 侧边栏专属设置页 + 启动台（已落地）**：`PocketSidebarSettingsPage`、独立开关（可与普通 / 卡包共存，窗口模式独占，旧 `sidebar` 模式自动迁移）、启动台（控制台 / 启动台切换 + 三种排列，启动项共用 `Shortcuts`）。见蓝图 §九；**待实机验证清单见蓝图 §9.4**。
 13. **2026-12-27 · 0.12.0.6 侧边栏动画 / 外观 + OOBE 重写 + 值日生卡（已落地）**：`SidebarSpring` 解析解弹簧（动画期间不显示内容、窗口级动画态可续）、`UiIcons` 图标统一、侧边栏独立磨砂 / 背景图；OOBE 840×600 黑板贴骨架重写（Splash 三段 / 标签条 / 双向滑页 / 草稿式提交）；`DutyCard` + `DutyIslandBridge` 反射只读。见蓝图 §十 / §十一、§3.6~§3.8；`--oobe` 8 页、`--duty` 三形态通过。
 14. **2027-01-01 · 0.12.0.7 五问题修复（已落地）**：①侧边栏 18 DIP 梯形把手 + 双击呼出（删「碰右缘浮起」与通知中心抢触发的路径）；②默认层级置底 + 跟随主窗口兜底置底；③时间卡布局缓存消频闪；④空工作区不钳制防 (0,0) 落盘；⑤删边缘手柄、编辑模式四圆钮缩放。见 §3.6 末段。**待实机复验**：双击把手呼出 / 与通知中心是否还抢手势 / 层级是否压住课件 / 侧边栏长时间不闪 / 启动位置 / 编辑模式四钮拖拽与收起退出。
-15. **本地未推送 / GitHub 发布待授权**：0.12.0.2 ~ 0.12.0.7 均在本地，远端仍是 `v0.11.0.3-dev1`；0.12.0.6 曾整理为 commit 在 `/tmp/csp-gh-sync`，GitHub 连接器只读（403）未推成。授权恢复后按 `/workspace/publish-0.12.0.6-prerelease.sh` 的流程改为 0.12.0.7 重跑（tag `v0.12.0.7`，Set as a pre-release）。
-16. **文档欠账**：`README.md` 版本迭代表只写到 0.12.0.3（缺 0.12.0.4~0.12.0.7；0.12.0.8 已补行），`CHANGELOG.md` 把 0.12.0.4~0.12.0.6 合在「未发布改动」里没有独立小节；`CHANGELOG.md` / `README.md` 需按本文件 §10 补齐（0.12.0.4/0.12.0.5/0.12.0.6 分节并标日期）。
+15. **GitHub 发布（2027-01-01 完成）**：main 已推 `0a4bd82`（0.12.0.1~0.12.0.8 全部源码），tag `v0.12.0.8`，Release **0.12.0.8（预发行）**附带 `ClassSidePocket-0.12.0.8.cipx`（474,132 字节）；release notes 已汇总自 `v0.11.0.3-dev1` 以来的全部修正与新增。
+16. **文档欠账（2027-01-01 结案）**：`CHANGELOG.md` 已拆出 0.12.0.1~0.12.0.8 独立小节（含日期与发行状态）；`README.md` 版本迭代表已补齐 0.12.0.1~0.12.0.8（0.12.0.8 标预发行）。
 17. **遗留 / 可选**：完整态 OOBE 档位层级仍为「置顶」（班机要置底需改）；OOBE 可加「班机模式」档（字放大、卡片只读、值日 + 课表 + 通知常驻、关 AI）；值日生卡可自带本地名单以摆脱 DutyIsland 强依赖；`--cards` 默认流程 PockAi「Session metadata」既有断言失败可修。
 18. **2027-01-01 · 0.12.0.8 bug 检索修复（已落地）**：①负坐标副屏存档（`HasSavedPosition` + v12 迁移，`PositionStore` 三处判断与设置页坐标读写、`CardPlacementGuard` 同步）；②空工作区不钳制（`WorkingArea()` 返回 default，`SnapRight` / `DockPosition` / `IsDockedPosition` 加保护，多窗口网格与收起图标尺寸单独兜底 1920×1080）；③编辑模式圆钮缩放 `_resizing` 压住保存与钳制，松手 `SaveBounds(force:true)`；④托盘「显示」不展开把手态侧边栏（`SidebarWindow.State`、`ShowSidebar(wakeExisting:false)`）；⑤`ApplyPresentationMode` 在 `wantMain` 且 `_window` 为空时 `ShowPocket()` 补建；⑥`--cards` 过时断言清理（WorkspaceName 跨平台、副窗数量 6、移除旧侧边栏模式段、偏好页改 `SidebarToggle`），默认套件重新全程通过。**待实机复验**：左侧副屏拖窗重启是否原位、编辑圆钮缩放是否被磁吸拽回、托盘显示不弹侧边栏、设置页坐标清空 / 填负值。
 
@@ -473,5 +473,12 @@ zip -q -r <name>-source.zip . \
 - **⑤ 主窗口补建**：`ApplyPresentationMode` 的 `wantMain` 分支在 `_window is null`（主窗已关、侧边栏还开着）时调用 `ShowPocket()`。
 - **⑥ 验证脚本与纯函数测试**：`DesktopCards.cs` 四处过时断言修正（`WorkspaceName` Linux 反斜杠、副窗数 5→6 / 2→3 / 4→5、删旧「侧边栏模式」缩 8px 段、偏好页 `SidebarToggle` + 先切 `ModeNormalRadio`）；`SettingsAudit` 跟进 `HasSavedPosition`；`pockettest` +8：空工作区（钳制 / 磁吸 / 收边 / 判收边）、负坐标副屏有效、v12 迁移 → **263/263**。
 - **验证**：主工程编译 0 警告 0 错误；pockettest 263/263；`--cards` 全程通过（Desktop checks passed / Preferences checks passed）；`--audit` 79 字段 × 2 布局 + 侧边栏 19 项通过；`--duty` / `--edit` / `--sidebar` / `--oobe` 各自通过；产物 `/workspace/ClassSidePocket-0.12.0.8.cipx`（464 KB，MD5 `b8d17d55a8e31ae4989b5817ad197d77`，打包时临时移开 HANDOFF.md 后放回）。**窗口几何仍需实机复验**。
+
+### 2027-01-01 · 发布 GitHub 预发行 v0.12.0.8（汇总自 v0.11.0.3-dev1 以来的全部变更）
+
+- **推送**：`/tmp/csp-gh-sync` 同步 0.12.0.8 工作副本 → commit `0a4bd82`（24 文件，+681/-144）→ `git push origin main`（90239f2 → 0a4bd82）。
+- **标签 / 发行**：tag `v0.12.0.8`（GitHub API 补建，因网络 reset 导致 git push tag 失败）；Release「0.12.0.8（预发行）」（prerelease=true）附带 `ClassSidePocket-0.12.0.8.cipx`（474,132 字节）；release notes 按「新增 / 修复 / 验证 / 安装 / 已知事项」汇总 0.12.0.1~0.12.0.8 全部内容。
+- **文档**：`CHANGELOG.md` 把原「未发布改动」大块拆成 0.12.0.1~0.12.0.6 六节（0.12.0.7/0.12.0.8 补日期与状态）；`README.md` 版本表补齐 0.12.0.1~0.12.0.8 并标 0.12.0.8 预发行。
+- **验证**：远端 main HEAD `0a4bd82`、CHANGELOG 头部含各版本节、manifest 0.12.0.8、tag 与 Release 资产均确认到位。
 
 <!-- 新条目追加在此行下方 -->
