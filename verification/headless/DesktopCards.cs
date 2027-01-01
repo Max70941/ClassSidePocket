@@ -276,6 +276,38 @@ internal static class DesktopCards
                 throw new Exception($"Transition did not settle, opacity={motion.Opacity}, offset={motion.RenderTransform}");
         }
 
+        // 独立编辑模式验证（--edit）：四边圆钮默认隐藏，进入编辑模式后显示、退出后隐藏
+        if (Environment.GetCommandLineArgs().Contains("--edit"))
+        {
+            var editToggle = typeof(PocketWindow).GetMethod("EditMode_OnClick",
+                BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Border[] knobs =
+            {
+                window.FindControl<Border>("EditKnobNorth")!,
+                window.FindControl<Border>("EditKnobSouth")!,
+                window.FindControl<Border>("EditKnobWest")!,
+                window.FindControl<Border>("EditKnobEast")!,
+            };
+            if (knobs.Any(k => k.IsVisible))
+                throw new Exception("Edit knobs should be hidden by default");
+
+            editToggle.Invoke(window, new object?[] { null, null });
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            if (knobs.Any(k => !k.IsVisible))
+                throw new Exception("Edit knobs should show in edit mode");
+            Shot("edit-mode");
+
+            editToggle.Invoke(window, new object?[] { null, null });
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            if (knobs.Any(k => k.IsVisible))
+                throw new Exception("Edit knobs should hide after toggle off");
+            Shot("edit-off");
+            Console.WriteLine("Edit mode rendered: knobs on / off");
+            return;
+        }
+
         // 独立值日生卡片验证（--duty）：绕过 PockAi 会话测试，单独验证三种形态渲染
         if (Environment.GetCommandLineArgs().Contains("--duty"))
         {
@@ -408,9 +440,11 @@ internal static class DesktopCards
         void Sync(Guid current) => cardType.GetMethod("ApplyHistory", flags)!.Invoke(pock, new[] { Snapshot(current) });
         cardType.GetField("_model", flags)!.SetValue(pock, "DeepSeek-V3.2");
         Sync(firstId);
+        // 工作区名取 Path.GetFileName：Windows 上剥离反斜杠，Linux 沙箱反斜杠不是分隔符
+        var workspaceName = pock.FindControl<TextBlock>("WorkspaceName")!.Text ?? "";
         if (!pock.FindControl<TextBlock>("RuntimeText")!.Text!.Contains("25%") ||
             !pock.FindControl<TextBlock>("RuntimeText")!.Text!.Contains("高") ||
-            pock.FindControl<TextBlock>("WorkspaceName")!.Text != "物理备课")
+            (workspaceName != "物理备课" && !workspaceName.EndsWith("物理备课", StringComparison.Ordinal)))
             throw new Exception("Session metadata");
         var add = cardType.GetMethod("AddLocalFile", flags)!;
         add.Invoke(pock, new object[] { Path.Combine(AppContext.BaseDirectory, "pockheadless.deps.json") });
@@ -569,14 +603,14 @@ internal static class DesktopCards
         }
         ChangeMode("multi");
         Console.WriteLine("Companions: " + string.Join(",", companions.Keys));
-        if (companions.Count != 5 || companions.Values.Any(c => !c.IsVisible)) throw new Exception("Independent windows");
+        if (companions.Count != 6 || companions.Values.Any(c => !c.IsVisible)) throw new Exception("Independent windows");
         settings.Features.Panel = settings.Features.Shortcuts = settings.Features.Notices = false;
         window.ApplyAppearance();
-        if (companions.Keys.Any(id => id is "panel" or "shortcuts" or "notices") || companions.Count != 2)
+        if (companions.Keys.Any(id => id is "panel" or "shortcuts" or "notices") || companions.Count != 3)
             throw new Exception("Disabled companion cards");
         settings.Features.Panel = settings.Features.Shortcuts = settings.Features.Notices = true;
         window.ApplyAppearance();
-        if (companions.Count != 5) throw new Exception("Re-enabled companion cards");
+        if (companions.Count != 6) throw new Exception("Re-enabled companion cards");
         var aiChild = companions["pockai"];
         aiChild.Width = 416;
         aiChild.SaveBounds(true);
@@ -588,22 +622,14 @@ internal static class DesktopCards
         window.Show();
         settings.Features.Clock = false;
         window.ApplyAppearance();
-        if (companions.Count != 4 || ((ICard)host.Content!).Id == "time") throw new Exception("Disabled primary");
+        if (companions.Count != 5 || ((ICard)host.Content!).Id == "time") throw new Exception("Disabled primary");
         settings.Features.Clock = true;
         window.ApplyAppearance();
+        // 0.12.0.4 起侧边栏是独立的 SidebarWindow（不再由主窗口缩成 8px 把手），
+        // 旧的主窗口「侧边栏模式」断言已不适用；这里只确认旧模式键不再留住副窗。
         ChangeMode("sidebar");
         if (companions.Count != 0) throw new Exception("Window leak");
-        var previousWidth = settings.Width;
-        settings.SidebarWidth = 310;
-        window.ApplySizeForCurrentMode(true);
-        Shot("sidebar");
-        Click(window.FindControl<Button>("CollapseButton")!);
-        Settle();
-        if (window.Width != 8 || !window.FindControl<Border>("DockHandleBar")!.IsVisible)
-            throw new Exception("Sidebar did not retract");
-        typeof(PocketWindow).GetMethod("SlideSidebar", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, new object[]{ true });
-        Settle();
-        if (window.Width != 310 || settings.Width != previousWidth) throw new Exception("Sidebar geometry");
+        Shot("legacy-sidebar-skipped");
         ChangeMode("multi");
         if (companions["pockai"].Width != 416) throw new Exception("Independent size was lost");
         ChangeMode("normal");
@@ -632,7 +658,7 @@ internal static class DesktopCards
         Dispatcher.UIThread.RunJobs();
         var restored = (Dictionary<string, PocketWindow>)typeof(PocketWindow)
             .GetField("_companions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(reopened)!;
-        if (restored.Count != 5 || restored["pockai"].Width != 416) throw new Exception("Restart did not restore multi");
+        if (restored.Count != 6 || restored["pockai"].Width != 416) throw new Exception("Restart did not restore multi");
         reopened.Close();
         if (restored.Count != 0) throw new Exception("Closing group leaked children");
         CheckPreferences(plugin, output);
@@ -724,8 +750,13 @@ internal static class DesktopCards
         inputColor.Color = Color.Parse("#800067C0");
         if (settings.Typography.FontColor != "#800067C0") throw new Exception("Alpha picker");
         inputColor.Color = Color.Parse("#0ACBFA");
-        mainPage.FindControl<RadioButton>("ModeSidebarRadio")!.IsChecked = true;
-        if (settings.PresentationModeKey != "sidebar") throw new Exception("Sidebar settings");
+        // 0.12.0.4 起侧边栏是独立开关（SidebarToggle），不再是「侧边栏」单选项；
+        // 且窗口模式（multi）独占侧边栏——先切回普通模式再开开关
+        mainPage.FindControl<RadioButton>("ModeNormalRadio")!.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        mainPage.FindControl<CheckBox>("SidebarToggle")!.IsChecked = true;
+        if (!settings.Sidebar.Enabled || settings.PresentationModeKey != "normal")
+            throw new Exception("Sidebar settings");
         options.UpdateLayout();
         Dispatcher.UIThread.RunJobs();
         options.UpdateLayout();

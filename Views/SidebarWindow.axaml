@@ -186,14 +186,15 @@
             </Grid>
         </Border>
 
-        <!-- ===== 侧边栏自己的把手（与上课收边的把手彻底分开） ===== -->
-        <Border Name="SidebarHandleBar"
-                IsVisible="False"
-                Width="8"
-                HorizontalAlignment="Right" VerticalAlignment="Stretch"
-                CornerRadius="4,0,0,4"
-                Background="{DynamicResource AccentBrush}" Opacity="0.9"
-                ToolTip.Tip="悬停或轻触展开侧边栏" />
+        <!-- ===== 侧边栏自己的梯形把手（与上课收边的把手彻底分开；双击呼出） ===== -->
+        <Path Name="SidebarHandleBar"
+              IsVisible="False"
+              Width="18" Height="120"
+              HorizontalAlignment="Right" VerticalAlignment="Center"
+              Fill="{DynamicResource AccentBrush}" Opacity="0.9"
+              Data="M0,0 L18,30 L18,90 L0,120 Z"
+              PointerPressed="HandleBar_OnPointerPressed"
+              ToolTip.Tip="双击呼出侧边栏" />
 
         <!-- ===== 通用弹层（卡片与控制台共用） ===== -->
         <Border CornerRadius="{StaticResource PanelRadius}" ClipToBounds="True">

@@ -4,6 +4,7 @@ using Avalonia;
 using ClassSidePocket.Models;
 using ClassSidePocket.Cards.Timetable;
 using ClassSidePocket.Oobe;
+using ClassSidePocket.Migrations;
 using ClassSidePocket.PresentationModes;
 using ClassSidePocket.Services.Ai;
 using ClassSidePocket.Services.Duty;
@@ -127,6 +128,16 @@ T("磁吸右缘: 12px 边距", snapped.X == 1920 - 320 - 12, $"{snapped}");
 
 var def = PocketGeometry.DefaultPosition(320, 460, 1.0, area);
 T("默认位置: 右缘居中", def == new PixelPoint(1920 - 320 - 12, (1040 - 460) / 2), $"{def}");
+
+// 0.12.0.8：工作区无效（启动瞬间屏幕枚举未就绪）时所有摆位函数都不动窗口
+var emptyArea = new PixelRect(0, 0, 0, 0);
+T("空工作区: 钳制原样返回",
+  PocketGeometry.ClampToScreen(new PixelPoint(2300, 500), 320, 240, 1.0, emptyArea) == new PixelPoint(2300, 500));
+T("空工作区: 磁吸不摆位",
+  PocketGeometry.SnapRight(new PixelPoint(2300, 500), 320, 1.0, emptyArea, 0, -1) == new PixelPoint(2300, 500));
+T("空工作区: 收边不摆位",
+  PocketGeometry.DockPosition(new PixelPoint(2300, 500), 460, 1.0, emptyArea) == new PixelPoint(2300, 500));
+T("空工作区: 不判收边", !PocketGeometry.IsDockedPosition(new PixelPoint(0, 300), 1.0, emptyArea));
 
 // ============ OobeProfiles（0.10.5-dev，OOBE 档位预设）============
 G("OobeProfiles");
@@ -481,6 +492,7 @@ G("AiService 历史折叠");
     G("多窗口摆位闸门 CardPlacementGuard");
     var screens = new[]
     {
+        new PixelRect(-1920, 0, 1920, 1040),   // 左侧副屏（负坐标）
         new PixelRect(0, 0, 1920, 1040),       // 主屏工作区
         new PixelRect(1920, 0, 1920, 1040)     // 右侧副屏
     };
@@ -503,12 +515,32 @@ G("AiService 历史折叠");
 
     // —— 存档判废 ——
     T("正常存档有效", CardPlacementGuard.IsArchiveValid(100, 100, screens, false));
-    T("负坐标判废", !CardPlacementGuard.IsArchiveValid(-1, 100, screens, false));
+    T("左副屏负坐标有效（0.12.0.8）", CardPlacementGuard.IsArchiveValid(-500, 100, screens, false));
     T("无交集判废", !CardPlacementGuard.IsArchiveValid(5000, 5000, screens, false));
     T("磁吸模式 (0,0) 判废", !CardPlacementGuard.IsArchiveValid(0, 0, screens, true));
     T("自由模式 (0,0) 保留", CardPlacementGuard.IsArchiveValid(0, 0, screens, false));
-    T("拿不到屏幕信息时只判负坐标", CardPlacementGuard.IsArchiveValid(5000, 5000, none, false));
-    T("拿不到屏幕信息仍判负坐标", !CardPlacementGuard.IsArchiveValid(-8, 0, none, false));
+    T("拿不到屏幕信息时放行", CardPlacementGuard.IsArchiveValid(5000, 5000, none, false));
+    T("拿不到屏幕信息时负坐标也放行", CardPlacementGuard.IsArchiveValid(-8, 0, none, false));
+}
+
+// ============ 位置存档标记（0.12.0.8，v12 迁移） ============
+{
+    G("位置存档标记 HasSavedPosition");
+    // 用 v11 旧档验证迁移（ConfigVersion 设 11 触发 v12 迁移）
+    var oldPos = new PocketSettings { ConfigVersion = 11, Left = 120, Top = 80 };
+    SettingsMigrator.Migrate(oldPos);
+    T("旧档正坐标 → 有存档", oldPos.HasSavedPosition && oldPos.ConfigVersion == 12);
+
+    var oldEmpty = new PocketSettings { ConfigVersion = 11, Left = -1, Top = -1 };
+    SettingsMigrator.Migrate(oldEmpty);
+    T("旧档未保存 → 无存档", !oldEmpty.HasSavedPosition && oldEmpty.ConfigVersion == 12);
+
+    var oldNeg = new PocketSettings { ConfigVersion = 11, Left = -1920, Top = 100 };
+    SettingsMigrator.Migrate(oldNeg);
+    T("旧档负坐标按旧口径判废（迁移只认旧语义）", !oldNeg.HasSavedPosition);
+
+    var fresh = new PocketSettings();
+    T("新档默认无存档且已是 v12", !fresh.HasSavedPosition && fresh.ConfigVersion == 12);
 }
 
 // ============ 侧边栏盒子（0.12.0.4，独立外壳的纯函数） ============
@@ -525,7 +557,8 @@ G("AiService 历史折叠");
 
     T("收回态只剩把手宽度", SidebarGeometry.Width(340, 0) == SidebarGeometry.HandleWidth);
     T("全展开等于完整宽度", SidebarGeometry.Width(340, 1) == 340);
-    T("半展开取中间值", Math.Abs(SidebarGeometry.Width(340, 0.5) - 174) < 1e-9);
+    // HandleWidth 0.12.0.6 起由 8 → 18（梯形把手）：中点值随把手宽度同步变化
+    T("半展开取中间值", Math.Abs(SidebarGeometry.Width(340, 0.5) - 179) < 1e-9);
     T("进度越界被钳制", SidebarGeometry.Width(340, -3) == SidebarGeometry.HandleWidth &&
         SidebarGeometry.Width(340, 7) == 340);
 

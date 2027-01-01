@@ -137,7 +137,9 @@ public sealed class PositionStore(
             fallbackArea = new PixelRect(0, 0, 1920, 1040);
         }
 
-        var archiveValid = s.Left >= 0 && s.Top >= 0;
+        // 0.12.0.8：负坐标副屏（左侧 / 上方）合法——不再用 Left/Top >= 0 判存档，
+        // 改用独立标记 HasSavedPosition（v12 迁移自旧档）。
+        var archiveValid = s.HasSavedPosition;
         if (archiveValid)
         {
             var areas = AllWorkingAreas();
@@ -266,7 +268,7 @@ public sealed class PositionStore(
 
         var win = Win;
         var s = S;
-        if (win is null || s is null || s.Left < 0 || s.Top < 0)
+        if (win is null || s is null || !s.HasSavedPosition)
         {
             return;
         }
@@ -294,8 +296,20 @@ public sealed class PositionStore(
         }
 
         var area = WorkingArea();
+        if (area.Width <= 0 || area.Height <= 0)
+        {
+            // 0.12.0.8：屏幕枚举未就绪（拿不到工作区）时不拿假工作区算默认位；
+            // 有存档就先按存档位摆，其余等启动校 / 屏幕变化重校再处理。
+            if (s.HasSavedPosition)
+            {
+                SetPosition(new PixelPoint(s.Left, s.Top));
+            }
+
+            return;
+        }
+
         var auto = PocketGeometry.DefaultPosition(win.Width, win.Height, Scaling, area);
-        var target = new PixelPoint(s.Left < 0 ? auto.X : s.Left, s.Top < 0 ? auto.Y : s.Top);
+        var target = s.HasSavedPosition ? new PixelPoint(s.Left, s.Top) : auto;
         SetPosition(PocketGeometry.ClampToScreen(target, win.Width, win.Height, Scaling, area));
     }
 
@@ -432,6 +446,7 @@ public sealed class PositionStore(
 
         s.Left = win.Position.X;
         s.Top = win.Position.Y;
+        s.HasSavedPosition = true;
         s.SnapTop = s.PositionMode == 1 ? win.Position.Y : -1;
 
         switch (target)
@@ -482,13 +497,28 @@ public sealed class PositionStore(
     /// <summary>窗口的 PositionChanged 是否代表用户拖动（程序摆位时为 false）。</summary>
     public bool IsUserMove => !_snapping;
 
+    /// <summary>
+    /// 当前屏幕工作区（物理像素）。拿不到 / 尺寸异常时返回 <c>default</c>（宽高 0），
+    /// 由 <see cref="PocketGeometry.ClampToScreen"/> 等纯函数按「无法判定，不摆位」处理。
+    /// <para>
+    /// 0.12.0.8：这里以前兜底成 1920×1040，导致 <see cref="PocketGeometry.ClampToScreen"/>
+    /// 的「工作区无效不钳制」保护永远收不到 0；2560 宽的屏上会被假 1920 区域钳回左边。
+    /// 需要 1920 画布的纯布局计算（如多窗口网格）在各自调用处单独兜底。
+    /// </para>
+    /// </summary>
     private PixelRect WorkingArea()
     {
         var win = Win;
         var screen = win is null
             ? null
             : win.Screens.ScreenFromPoint(new PixelPoint(win.Position.X + 20, win.Position.Y + 20)) ?? win.Screens.Primary;
-        return screen?.WorkingArea ?? new PixelRect(0, 0, 1920, 1040);
+        if (screen is null)
+        {
+            return default;
+        }
+
+        var area = screen.WorkingArea;
+        return area.Width <= 0 || area.Height <= 0 ? default : area;
     }
 
     /// <summary>拖动结束后按位置模式归位并落盘（拖动 / 缩放的统一收尾）。</summary>

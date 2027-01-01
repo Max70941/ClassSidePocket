@@ -448,6 +448,7 @@ internal static class SettingsAudit
         var before = window.Position;
         settings.Left = 65;
         settings.Top = 78;
+        settings.HasSavedPosition = true;
         window.ApplyPositionFromSettings();
         Require(window.Position == new PixelPoint(65,78), "Manual position");
         settings.PositionMode = 1;
@@ -460,6 +461,7 @@ internal static class SettingsAudit
         Require(snapped.Y == 129 && window.Position.X == snapped.X - 10, "Snap offset");
         settings.PositionMode = settings.SnapOffsetX = 0;
         settings.Left = settings.Top = settings.SnapTop = -1;
+        settings.HasSavedPosition = false;
         window.ApplyPositionFromSettings();
         Require(window.Position.Y != 129 && window.Position.X > snapped.X, "Auto position");
         window.Position = before;

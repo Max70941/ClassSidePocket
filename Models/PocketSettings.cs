@@ -16,7 +16,8 @@ public sealed record CardPlacement(int Left, int Top, double Width, double Heigh
 public class PocketSettings
 {
     /// <summary>
-    /// 窗口左上角的屏幕 X 坐标（物理像素）。-1 表示还没有保存过位置，使用默认位置。
+    /// 窗口左上角的屏幕 X 坐标（物理像素）。是否有效看 <see cref="HasSavedPosition"/>：
+    /// 0.12.0.8 起负坐标是合法的（左侧 / 上方副屏），不再用 -1 当「未保存」哨兵。
     /// </summary>
     public int Left { get; set; } = -1;
 
@@ -24,6 +25,13 @@ public class PocketSettings
     /// 窗口左上角的屏幕 Y 坐标（物理像素）。
     /// </summary>
     public int Top { get; set; } = -1;
+
+    /// <summary>
+    /// 是否已有有效的位置存档（0.12.0.8 新增，v12 迁移）。
+    /// 旧版用 <c>Left &lt; 0 || Top &lt; 0</c> 判断未保存，把左侧 / 上方副屏的负坐标全判废了；
+    /// 现在用独立标记，负坐标可正常恢复。
+    /// </summary>
+    public bool HasSavedPosition { get; set; }
 
     /// <summary>
     /// 窗口宽度（DIP）。
@@ -37,9 +45,10 @@ public class PocketSettings
 
     /// <summary>
     /// 窗口层级：0 = 普通，1 = 置顶，2 = 置底（贴在桌面层，不遮挡其它窗口），
-    /// 3 = 跟随主窗口（0.10.9-dev 起的默认档：镜像 ClassIsland 的窗口层级设置）。
+    /// 3 = 跟随主窗口（镜像 ClassIsland 的窗口层级设置）。
+    /// 默认置底：班机大屏场景下压不住课件和主界面才是安全兜底。
     /// </summary>
-    public int Layer { get; set; } = 3;
+    public int Layer { get; set; } = 2;
 
     /// <summary>
     /// 旧版的置顶开关，升级时迁移到 <see cref="Layer"/>。
@@ -89,10 +98,10 @@ public class PocketSettings
 
     /// <summary>
     /// 配置文件版本，用来在升级时迁移旧字段。
-    /// 新安装即为当前最新版（10），跳过全部历史迁移；从 0.9.x 导入的旧文件
-    /// 由 SettingsMigrator 逐级升到 10。
+    /// 新安装即为当前最新版（12），跳过全部历史迁移；从旧版导入的配置
+    /// 由 SettingsMigrator 逐级升到 12。
     /// </summary>
-    public int ConfigVersion { get; set; } = 11;
+    public int ConfigVersion { get; set; } = 12;
 
     /// <summary>
     /// 当前卡片：0 = 时间，1 = 快捷方式，2 = 控制面板，3 = AI 问答，4 = 通知事项。

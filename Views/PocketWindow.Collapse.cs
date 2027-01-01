@@ -49,7 +49,10 @@ public partial class PocketWindow
             }
 
             var area = _position.GetWorkingArea();
-            var heightDip = area.Height / Math.Max(0.1, _position.Scaling);
+            // 0.12.0.8：拿不到工作区（宽高 0）时按 1080p 基准算，避免算出 36 的最小值
+            var heightDip = area.Height > 0
+                ? area.Height / Math.Max(0.1, _position.Scaling)
+                : 1080;
             return Math.Clamp(62 * heightDip / 1080, 36, 160);
         }
     }
@@ -383,6 +386,11 @@ public partial class PocketWindow
         }
 
         _collapsed = collapsed;
+        if (collapsed)
+        {
+            _editMode = false; // 收起态不编辑
+        }
+        UpdateEditModeVisual();
         ResetCardTransition();
 
         // 收边态下切换收起 / 展开：尺寸变了，把手位要重算（0.10.9-dev）

@@ -35,7 +35,10 @@ public sealed class LayerService(Func<PocketSettings?> settings, Func<Window?> w
     private DateTime _lastReassert = DateTime.MinValue;
     private readonly Queue<DateTime> _recentReasserts = new();
 
-    /// <summary>按设置解析实际层级。「跟随主窗口」读宿主设置；拿不到宿主时按置顶处理（CI 默认，且与 0.10.8 及以前行为一致）。</summary>
+    /// <summary>
+    /// 按设置解析实际层级。「跟随主窗口」读宿主设置；拿不到宿主时按置底处理——
+    /// 班机大屏下置顶会压住课件 / 主界面，置底才是安全兜底（0.12.0.6 起）。
+    /// </summary>
     private WindowLayer ResolveLayer()
     {
         var value = Math.Clamp(settings()?.Layer ?? (int)WindowLayer.FollowHost, 0, (int)WindowLayer.FollowHost);
@@ -44,7 +47,13 @@ public sealed class LayerService(Func<PocketSettings?> settings, Func<Window?> w
             return (WindowLayer)value;
         }
 
-        return HostBridge.GetHostWindowLayer() is 0 ? WindowLayer.Bottom : WindowLayer.Topmost;
+        var hostLayer = HostBridge.GetHostWindowLayer();
+        if (hostLayer is null)
+        {
+            return WindowLayer.Bottom;
+        }
+
+        return hostLayer == 0 ? WindowLayer.Bottom : WindowLayer.Topmost;
     }
 
     /// <summary>

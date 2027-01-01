@@ -161,12 +161,12 @@ public partial class WindowSettingsWindow : Window
                 SnapTopBox.Text = settings.SnapTop >= 0 ? settings.SnapTop.ToString() : "";
             if (!ReferenceEquals(focused, LeftBox))
             {
-                LeftBox.Text = settings.Left >= 0 ? settings.Left.ToString() : "";
+                LeftBox.Text = settings.HasSavedPosition ? settings.Left.ToString() : "";
             }
 
             if (!ReferenceEquals(focused, TopBox))
             {
-                TopBox.Text = settings.Top >= 0 ? settings.Top.ToString() : "";
+                TopBox.Text = settings.HasSavedPosition ? settings.Top.ToString() : "";
             }
         }
         finally
@@ -195,8 +195,8 @@ public partial class WindowSettingsWindow : Window
             ? Math.Round(settings.CollapsedSize * scale).ToString("0")
             : ""; // -1 = 跟随屏幕分辨率自动
 
-        LeftBox.Text = settings.Left >= 0 ? settings.Left.ToString() : "";
-        TopBox.Text = settings.Top >= 0 ? settings.Top.ToString() : "";
+        LeftBox.Text = settings.HasSavedPosition ? settings.Left.ToString() : "";
+        TopBox.Text = settings.HasSavedPosition ? settings.Top.ToString() : "";
         LayerCombo.SelectedIndex = Math.Clamp(settings.Layer, 0, (int)WindowLayer.FollowHost);
         DisplayModeCombo.SelectedIndex = Math.Clamp(settings.DisplayMode, 0, 2);
         ClassBehaviorCombo.SelectedIndex = Math.Clamp(settings.ClassBehavior, 0, 2);
@@ -243,24 +243,22 @@ public partial class WindowSettingsWindow : Window
         settings.CompactHeight = Math.Clamp(compactHeight / scale, 120, 1600);
         settings.CollapsedSize = collapsedAuto ? -1 : Math.Clamp(collapsed / scale, 36, 160);
 
+        // 0.12.0.8：坐标不再用 -1 当「未保存」哨兵，改由 HasSavedPosition 标记——
+        // 负坐标（左 / 上方副屏）是合法值。两框都空 = 清除存档走默认位；只填一个时另一个取窗口当前位置。
         var leftText = LeftBox.Text?.Trim();
         var topText = TopBox.Text?.Trim();
-        if (string.IsNullOrEmpty(leftText))
+        var hasLeft = !string.IsNullOrEmpty(leftText);
+        var hasTop = !string.IsNullOrEmpty(topText);
+        if (!hasLeft && !hasTop)
         {
-            settings.Left = -1;
+            settings.HasSavedPosition = false;
         }
-        else if (int.TryParse(leftText, out var left))
+        else
         {
-            settings.Left = left;
-        }
-
-        if (string.IsNullOrEmpty(topText))
-        {
-            settings.Top = -1;
-        }
-        else if (int.TryParse(topText, out var top))
-        {
-            settings.Top = top;
+            var current = plugin.MainWindow?.Position ?? new PixelPoint(settings.Left, settings.Top);
+            settings.Left = hasLeft && int.TryParse(leftText, out var left) ? left : current.X;
+            settings.Top = hasTop && int.TryParse(topText, out var top) ? top : current.Y;
+            settings.HasSavedPosition = true;
         }
 
         settings.Layer = Math.Clamp(LayerCombo.SelectedIndex < 0 ? (int)WindowLayer.FollowHost : LayerCombo.SelectedIndex, 0, (int)WindowLayer.FollowHost);
@@ -343,7 +341,7 @@ public partial class WindowSettingsWindow : Window
         {
             // 窗口还没显示：用 1920×1040 兜底画布 + 设置值
             area = new PixelRect(0, 0, 1920, 1040);
-            panelPos = settings.Left >= 0 && settings.Top >= 0
+            panelPos = settings.HasSavedPosition
                 ? new PixelPoint(settings.Left, settings.Top)
                 : new PixelPoint(1920 - (int)(settings.Width * 1.25) - 12, (int)((1040 - settings.Height * 1.25) / 2));
             panelW = settings.Width * 1.25;

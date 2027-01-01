@@ -65,6 +65,16 @@
         <StyleInclude Source="avares://ClassSidePocket/Views/MotionStyles.axaml"/>
         <!-- 外壳共用样式（0.12.0.4 抽出，侧边栏盒子复用同一份） -->
         <StyleInclude Source="avares://ClassSidePocket/Views/ShellStyles.axaml"/>
+        <!-- 编辑模式四边圆钮：拖动调整窗口大小 -->
+        <Style Selector="Border.editKnob">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+            <Setter Property="BorderBrush" Value="White" />
+            <Setter Property="BorderThickness" Value="2" />
+            <Setter Property="ZIndex" Value="20" />
+        </Style>
         <!-- 切卡图标不显示选中项，避免宿主的 ComboBox 模板把标题重复绘制在图标下。 -->
         <Style Selector="ComboBox#ModeCombo">
             <Setter Property="Template">
@@ -175,6 +185,12 @@
                         <ComboBox Name="ModeCombo" MinHeight="0" MinWidth="0" Width="30" Height="30"
                                   AutomationProperties.Name="切换卡片" MaxDropDownHeight="320"
                                   SelectionChanged="ModeCombo_OnSelectionChanged" ToolTip.Tip="切换卡片" />
+                        <Button Name="EditModeButton" Classes="icon" Click="EditMode_OnClick"
+                                AutomationProperties.Name="编辑模式" ToolTip.Tip="编辑模式：拖动四边圆钮调整大小">
+                            <PathIcon Name="EditModeIcon" Width="14" Height="14"
+                                      Data="M10 9h4V6h3l-5-5-5 5h3v3zm-1 1H6V7l-5 5 5 5v-3h3v-4zm14 2l-5-5v3h-3v4h3v3l5-5zm-9 3h-4v3H7l5 5 5-5h-3v-3z"
+                                      Foreground="{DynamicResource SidebarForegroundBrush}" />
+                        </Button>
                         <Button Name="CollapseButton" Classes="icon" Click="Collapse_OnClick"
                                 AutomationProperties.Name="收起" ToolTip.Tip="收起成小按钮">
                             <PathIcon Width="12" Height="1" Data="M0,0 H12 V1 H0 Z"
@@ -256,22 +272,18 @@
           </Grid>
         </Border>
 
-        <!-- ===== 用于调整窗口大小的透明手柄（无边框窗口需要自己实现） ===== -->
-        <Border Tag="West" Width="5" HorizontalAlignment="Left" Background="Transparent"
-                Cursor="SizeWestEast" PointerPressed="ResizeGrip_OnPointerPressed" />
-        <Border Tag="East" Width="5" HorizontalAlignment="Right" Background="Transparent"
-                Cursor="SizeWestEast" PointerPressed="ResizeGrip_OnPointerPressed" />
-        <Border Tag="North" Height="5" VerticalAlignment="Top" Background="Transparent"
-                Cursor="SizeNorthSouth" PointerPressed="ResizeGrip_OnPointerPressed" />
-        <Border Tag="South" Height="5" VerticalAlignment="Bottom" Background="Transparent"
-                Cursor="SizeNorthSouth" PointerPressed="ResizeGrip_OnPointerPressed" />
-        <Border Tag="NorthWest" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Top"
-                Background="Transparent" Cursor="TopLeftCorner" PointerPressed="ResizeGrip_OnPointerPressed" />
-        <Border Tag="NorthEast" Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Top"
-                Background="Transparent" Cursor="TopRightCorner" PointerPressed="ResizeGrip_OnPointerPressed" />
-        <Border Tag="SouthWest" Width="12" Height="12" HorizontalAlignment="Left" VerticalAlignment="Bottom"
-                Background="Transparent" Cursor="BottomLeftCorner" PointerPressed="ResizeGrip_OnPointerPressed" />
-        <Border Tag="SouthEast" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                Background="Transparent" Cursor="BottomRightCorner" PointerPressed="ResizeGrip_OnPointerPressed" />
+        <!-- ===== 编辑模式：四边圆钮（拖动调整窗口大小）。默认关闭，避免误触边缘缩放 ===== -->
+        <Border Name="EditKnobNorth" Classes="editKnob" IsVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Top"
+                Cursor="SizeNorthSouth" Tag="North" PointerPressed="EditKnob_OnPointerPressed" />
+        <Border Name="EditKnobSouth" Classes="editKnob" IsVisible="False"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Cursor="SizeNorthSouth" Tag="South" PointerPressed="EditKnob_OnPointerPressed" />
+        <Border Name="EditKnobWest" Classes="editKnob" IsVisible="False"
+                HorizontalAlignment="Left" VerticalAlignment="Center"
+                Cursor="SizeWestEast" Tag="West" PointerPressed="EditKnob_OnPointerPressed" />
+        <Border Name="EditKnobEast" Classes="editKnob" IsVisible="False"
+                HorizontalAlignment="Right" VerticalAlignment="Center"
+                Cursor="SizeWestEast" Tag="East" PointerPressed="EditKnob_OnPointerPressed" />
     </Grid>
 </Window>

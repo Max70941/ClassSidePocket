@@ -43,6 +43,13 @@ public static class PocketGeometry
         PixelPoint current, double widthDip, double scale,
         PixelRect workingArea, int offsetXPx, int topPx)
     {
+        // 0.12.0.8：拿不到工作区（宽 / 高为 0，启动瞬间屏幕枚举未就绪）时不摆位，
+        // 保持原位置——否则会按 0 算出负坐标把窗口丢出屏幕。
+        if (workingArea.Width <= 0 || workingArea.Height <= 0)
+        {
+            return current;
+        }
+
         var width = ToPixels(widthDip, scale);
         var margin = ToPixels(EdgeMargin, scale) + Math.Clamp(offsetXPx, 0, 400);
         var x = workingArea.Right - width - margin;
@@ -66,6 +73,14 @@ public static class PocketGeometry
     public static PixelPoint ClampToScreen(
         PixelPoint current, double widthDip, double heightDip, double scale, PixelRect workingArea, bool allowPartialEdge = true)
     {
+        // 屏幕信息异常（宽或高为 0，如启动瞬间 / 锁屏时刻的窗口管理器未就绪）：
+        // 不钳制，直接把原位置返回——否则会把窗口压到 (0,0) 并落盘污染存档，
+        // 之后每次重启都恢复到左上角（「重启跳左上角」的根因链）。
+        if (workingArea.Width <= 0 || workingArea.Height <= 0)
+        {
+            return current;
+        }
+
         var width = ToPixels(widthDip, scale);
         var height = ToPixels(heightDip, scale);
 
@@ -130,6 +145,12 @@ public static class PocketGeometry
     /// </summary>
     public static PixelPoint DockPosition(PixelPoint current, double heightDip, double scale, PixelRect workingArea)
     {
+        // 0.12.0.8：工作区无效时不摆位，避免把窗口推到屏外
+        if (workingArea.Width <= 0 || workingArea.Height <= 0)
+        {
+            return current;
+        }
+
         var height = ToPixels(heightDip, scale);
         var x = workingArea.Right - ToPixels(DockStripDip, scale);
         var y = Math.Clamp(current.Y, workingArea.Y, Math.Max(workingArea.Y, workingArea.Bottom - height));
@@ -142,6 +163,11 @@ public static class PocketGeometry
     /// </summary>
     public static bool IsDockedPosition(PixelPoint position, double scale, PixelRect workingArea)
     {
+        if (workingArea.Width <= 0 || workingArea.Height <= 0)
+        {
+            return false;
+        }
+
         var target = workingArea.Right - ToPixels(DockStripDip, scale);
         return Math.Abs(position.X - target) <= 2;
     }

@@ -218,6 +218,14 @@ public static class SettingsMigrator
 
             settings.ConfigVersion = 11;
         }
+
+        if (settings.ConfigVersion < 12)
+        {
+            // 0.12.0.8：位置存档改用独立标记 HasSavedPosition，负坐标（左 / 上方副屏）合法。
+            // 旧档按原口径判定：只有 Left 与 Top 都 >= 0 才算存过位置。
+            settings.HasSavedPosition = settings.Left >= 0 && settings.Top >= 0;
+            settings.ConfigVersion = 12;
+        }
     }
 
     /// <summary>

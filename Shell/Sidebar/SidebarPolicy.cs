@@ -181,8 +181,8 @@ public static class SidebarPolicy
 /// </summary>
 public static class SidebarGeometry
 {
-    /// <summary>收回态露出的把手宽度（DIP）。</summary>
-    public const double HandleWidth = 8;
+    /// <summary>收回态露出的梯形把手宽度（DIP）。0.12.0.6 起加宽到 18，放得下一个可点中的梯形把手。</summary>
+    public const double HandleWidth = 18;
 
     /// <summary>侧边栏最小 / 最大宽度（DIP）。设置页滑条上限与运行时夹取用同一个口径。</summary>
     public const double MinWidth = 240;

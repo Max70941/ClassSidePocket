@@ -86,6 +86,12 @@ public partial class PocketWindow
         s.CardWindows ??= new();
         var saved = s.CardWindows.GetValueOrDefault(id);
         var area = _position.GetWorkingArea();
+        // 0.12.0.8：多窗口网格是纯布局计算，拿不到工作区时用 1920×1040 兜底画布
+        if (area.Width <= 0 || area.Height <= 0)
+        {
+            area = new PixelRect(0, 0, 1920, 1040);
+        }
+
         var scale = _position.Scaling;
         var width = saved?.Width ?? (id == "timetable" ? s.Timetable.TimetableWidth : s.Width);
         var height = saved?.Height ?? (id == "timetable" ? s.Timetable.TimetableHeight : s.Height);

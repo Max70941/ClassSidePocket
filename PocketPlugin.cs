@@ -278,7 +278,8 @@ public class PocketPlugin : PluginBase
 
         if (wantSidebar)
         {
-            ShowSidebar();
+            // 0.12.0.8：托盘「显示」只负责把主窗口带出来；侧边栏已收成把手时不顺带拉开它
+            ShowSidebar(wakeExisting: false);
         }
         else
         {
@@ -315,10 +316,19 @@ public class PocketPlugin : PluginBase
     }
 
     /// <summary>显示侧边栏盒子（已存在则唤醒：展开 + 本节课不再自动隐藏）。</summary>
-    private void ShowSidebar()
+    /// <param name="wakeExisting">
+    /// true = 明确意图（模式切换等），已存在就唤醒展开；
+    /// false = 托盘「显示」：已收成把手时保持原状不打扰，只有被隐藏（Hidden）才唤醒。
+    /// </param>
+    private void ShowSidebar(bool wakeExisting = true)
     {
         if (_sidebar is { } existing)
         {
+            if (!wakeExisting && existing.State == SidebarState.Handle)
+            {
+                return;
+            }
+
             existing.Wake();
             return;
         }
@@ -526,6 +536,14 @@ public class PocketPlugin : PluginBase
 
         if (wantMain)
         {
+            if (_window is null)
+            {
+                // 0.12.0.8：主窗口可能已被关掉（只剩侧边栏开着，如从纯侧边栏切回普通模式），
+                // 这时只调 _window?.ApplyPresentationMode() 是空操作——补建主窗口。
+                ShowPocket();
+                return;
+            }
+
             // 模式本身变了（普通 / 卡包 / 窗口）才重建主窗口
             Dispatcher.UIThread.Post(() => _window?.ApplyPresentationMode());
         }

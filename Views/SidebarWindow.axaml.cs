@@ -86,6 +86,7 @@ public partial class SidebarWindow : Window, IShellSurface
     private bool _wokenThisClass;
     private bool _wasInClass;
     private bool _raised;
+    private DateTime _handleLastTap;
 
     public SidebarWindow(PocketPlugin plugin)
     {
@@ -1330,8 +1331,15 @@ public partial class SidebarWindow : Window, IShellSurface
     }
 
     /// <summary>按设置套层级：桌面层 / 壁纸层（按桌面层）沉底，普通层不动，始终置顶。</summary>
+    /// <remarks>把手态例外：始终置顶，保证梯形把手可见可点（不依赖碰右缘浮起）。</remarks>
     private void ApplyLayer()
     {
+        if (_state == SidebarState.Handle)
+        {
+            Topmost = true;
+            return;
+        }
+
         var layer = SidebarOptions.NormalizeLayer(S.LayerMode);
         Topmost = layer == SidebarOptions.LayerTopmost;
         if (layer is SidebarOptions.LayerDesktop or SidebarOptions.LayerWallpaper)
@@ -1378,8 +1386,9 @@ public partial class SidebarWindow : Window, IShellSurface
         if (!IsVisible)
         {
             Show();
-            ApplyLayer();
         }
+
+        ApplyLayer();
 
         AnimateTo(target == SidebarState.Open ? 1 : 0, animate);
     }
@@ -1523,19 +1532,38 @@ public partial class SidebarWindow : Window, IShellSurface
     private void Root_OnPointerEntered(object? sender, PointerEventArgs e)
     {
         _autoClose.Stop();
-        if (_state != SidebarState.Open)
-        {
-            SetState(SidebarState.Open);
-        }
+        // 隐藏态不再悬停自动展开（0.12.0.6：改为双击梯形把手呼出，避免与系统右缘手势冲突）
     }
 
     private void Root_OnPointerExited(object? sender, PointerEventArgs e) => RestartAutoClose();
 
     private void Root_OnPointerPressed(object? sender, PointerPressedEventArgs e)
     {
+        // 保留作兜底：把手双击呼出是主路径，这里只在把手没拦截到时（理论上不会）兜底展开
         if (_state != SidebarState.Open)
         {
-            _wokenThisClass = true; // 明确点击把手 = 本节课不再自动隐藏
+            _wokenThisClass = true;
+            SetState(SidebarState.Open);
+        }
+    }
+
+    /// <summary>梯形把手：单击拦截（不冒泡成 RootGrid 单击呼出），双击呼出。</summary>
+    private void HandleBar_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        e.Handled = true; // 单击不呼出：只认双击，避免与 Win10 通知中心的右缘手势抢
+
+        var now = DateTime.Now;
+        var isDouble = (now - _handleLastTap).TotalMilliseconds < 450;
+        _handleLastTap = now;
+
+        if (isDouble)
+        {
+            _wokenThisClass = true; // 双击呼出 = 本节课不再自动隐藏
             SetState(SidebarState.Open);
         }
     }
@@ -1573,11 +1601,11 @@ public partial class SidebarWindow : Window, IShellSurface
             if (!IsVisible)
             {
                 Show();
-                SidebarLayer.Sink(this);
             }
 
             if (_state == SidebarState.Hidden)
             {
+                // 层级由 SetState 统一处理（Handle 置顶 / Open 按层级沉底）
                 SetState(resting, animate: false);
             }
         }
@@ -1608,6 +1636,13 @@ public partial class SidebarWindow : Window, IShellSurface
     private void OnEdgeTick()
     {
         if (!IsVisible)
+        {
+            return;
+        }
+
+        // 把手态不参与碰右缘浮起 / 沉回：梯形把手始终置顶（SetState 里设的），
+        // 让它保持可点，否则又退回「碰右缘才浮起、和系统通知中心抢」的老路。
+        if (_state == SidebarState.Handle)
         {
             return;
         }
@@ -1671,6 +1706,9 @@ public partial class SidebarWindow : Window, IShellSurface
     #endregion
 
     #region 对外接口（插件 / 设置页）
+
+    /// <summary>当前状态（Hidden / Handle / Open），0.12.0.8：供插件区分「把手态不打扰」。</summary>
+    public SidebarState State => _state;
 
     /// <summary>托盘「隐藏 / 显示」同步用户手动隐藏标志。</summary>
     public void SetUserHidden(bool hidden)

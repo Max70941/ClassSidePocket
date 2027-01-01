@@ -24,6 +24,20 @@ public partial class TimeCard : UserControl, ICard
     private int _weeks;
     private bool _preferWeek;
 
+    // 布局缓存：UpdateLayoutMode 每秒被时钟 tick 调用（OnTick → UpdateClock），
+    // 之前每秒无条件重排日历行高 / 天气显隐，在透明磨砂的侧边栏上放大成频闪。
+    // 参数没实际变化时跳过重复赋值（对齐课表卡 StateCode 去重）。
+    private bool _layoutPrimed;
+    private bool _cachedShowCalendar;
+    private bool _cachedCanFitMonth;
+    private bool _cachedFull;
+    private int _cachedMarkColumn;
+    private bool _cachedWeatherVisible;
+    private bool _cachedWeatherDetailVisible;
+    private bool _cachedTimeHintVisible;
+    private double _cachedWeeks;
+    private int _cachedCurrentWeek;
+
     private void SelectWeek(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         _preferWeek = true;
@@ -124,21 +138,52 @@ public partial class TimeCard : UserControl, ICard
     {
         var clock = _ctx.Plugin.Settings.Clock;
         var showCalendar = clock.ShowClock && clock.ShowDate && Bounds.Width >= 220 && Bounds.Height >= 230;
+        var canFitMonth = showCalendar && Bounds.Height >= 198 + 32 * _weeks + Math.Max(0, clock.FontSize - 34);
+        var full = showCalendar && !_preferWeek && canFitMonth;
+        var markColumn = full ? 2 : 1;
+        var space = Bounds.Height >= 135 || !clock.ShowClock;
+        var weatherVisible = space && clock.ShowWeather && _weather.Available;
+        var weatherDetailVisible = Bounds.Width >= 260 && !string.IsNullOrWhiteSpace(_weather.Detail);
+        var timeHintVisible = space && clock.ShowWeather && !_weather.Available;
+
+        // 秒针跳只改文本，不改布局；布局参数没变就跳过赋值，消除每秒重排。
+        if (_layoutPrimed &&
+            _cachedShowCalendar == showCalendar &&
+            _cachedCanFitMonth == canFitMonth &&
+            _cachedFull == full &&
+            _cachedMarkColumn == markColumn &&
+            _cachedWeatherVisible == weatherVisible &&
+            _cachedWeatherDetailVisible == weatherDetailVisible &&
+            _cachedTimeHintVisible == timeHintVisible &&
+            Math.Abs(_cachedWeeks - _weeks) < 0.5 &&
+            _cachedCurrentWeek == _currentWeek)
+        {
+            return;
+        }
+
+        _layoutPrimed = true;
+        _cachedShowCalendar = showCalendar;
+        _cachedCanFitMonth = canFitMonth;
+        _cachedFull = full;
+        _cachedMarkColumn = markColumn;
+        _cachedWeatherVisible = weatherVisible;
+        _cachedWeatherDetailVisible = weatherDetailVisible;
+        _cachedTimeHintVisible = timeHintVisible;
+        _cachedWeeks = _weeks;
+        _cachedCurrentWeek = _currentWeek;
+
         CalendarSection.IsVisible = Calendar.IsVisible = showCalendar;
         if (showCalendar)
         {
             // 月历容不下时只显示本周，给时钟和天气预留空间。
-            var canFitMonth = Bounds.Height >= 198 + 32 * _weeks + Math.Max(0, clock.FontSize - 34);
             CalendarModes.IsVisible = canFitMonth;
-            var full = !_preferWeek && canFitMonth;
-            Grid.SetColumn(CalendarMark, full ? 2 : 1);
+            Grid.SetColumn(CalendarMark, markColumn);
             for (var row = 1; row <= 6; row++)
                 Calendar.RowDefinitions[row].Height = new GridLength((full && row <= _weeks) || row == _currentWeek ? 32 : 0);
         }
-        var space = Bounds.Height >= 135 || !clock.ShowClock;
-        WeatherCard.IsVisible = space && clock.ShowWeather && _weather.Available;
-        WeatherDetailText.IsVisible = Bounds.Width >= 260 && !string.IsNullOrWhiteSpace(_weather.Detail);
-        TimeHintText.IsVisible = space && clock.ShowWeather && !_weather.Available;
+        WeatherCard.IsVisible = weatherVisible;
+        WeatherDetailText.IsVisible = weatherDetailVisible;
+        TimeHintText.IsVisible = timeHintVisible;
     }
 
     private void BuildCalendar(DateTime today)

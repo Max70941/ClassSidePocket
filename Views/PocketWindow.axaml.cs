@@ -567,6 +567,8 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         _presentationMode = null;
         _compactActive = _timetableSizeActive = false;
         _collapsed = !SpecialLayout && _plugin.Settings.IsCollapsed;
+        _editMode = false;
+        UpdateEditModeVisual();
         MinWidth = 240;
         MinHeight = 260;
         TitleBarGrid.Height = 44;
@@ -900,7 +902,7 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         // （正常态标题栏不可拖，一旦出屏就再也拉不回来——「卡在右边」的来源）。
         // 收起态有自己的拖动钳制（允许半露 40px），这里不管；拖动期也不管（0.10.1 抑制）。
         // EnsureOnScreen 内部 SetPosition 会再触发本事件，第二次已在界内 no-op，无死循环。
-        if (_ready && !_collapsed && !_drag.IsDragging && !_position.IsSnapping && !_springAnimating)
+        if (_ready && !_collapsed && !_resizing && !_drag.IsDragging && !_position.IsSnapping && !_springAnimating)
         {
             _position.EnsureOnScreen(fullyVisible: true);
         }
@@ -908,14 +910,24 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         ScheduleSave();
     }
 
-    private void OnResized(object? sender, WindowResizedEventArgs e) => ScheduleSave();
+    private void OnResized(object? sender, WindowResizedEventArgs e)
+    {
+        // 0.12.0.8：编辑模式圆钮缩放走系统模态循环（BeginResizeDrag），
+        // 期间轮询到的尺寸是中间态——不排保存、不钳位置，松手后统一收尾。
+        if (_resizing)
+        {
+            return;
+        }
+
+        ScheduleSave();
+    }
 
     private void ScheduleSave()
     {
         // 拖动中不启动归位计时器：拖一半慢下来 250ms 就会把窗口吸到右缘，
         // 继续拖又跳回（0.10.1 修「停一下就跳」）；松手 SaveBounds 统一收尾
         // 0.11.0.0-dev.1：PockAi 放大是临时态，动画中 / 放大中都不落盘
-        if (!_ready || _position.IsSnapping || _drag.IsDragging || _cardScaled || _springAnimating)
+        if (!_ready || _resizing || _position.IsSnapping || _drag.IsDragging || _cardScaled || _springAnimating)
         {
             return;
         }
@@ -1004,9 +1016,38 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
         }
     }
 
-    private void ResizeGrip_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    private bool _editMode;
+
+    /// <summary>编辑模式圆钮缩放进行中（0.12.0.8）：期间不保存、不钳制，避免磁吸和系统缩放互相拽。</summary>
+    private bool _resizing;
+
+    /// <summary>标题栏「编辑模式」按钮：切换四边圆钮显隐。</summary>
+    private void EditMode_OnClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Control { Tag: string tag } || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        _editMode = !_editMode;
+        UpdateEditModeVisual();
+    }
+
+    /// <summary>按编辑模式状态刷新圆钮显隐与按钮配色。</summary>
+    private void UpdateEditModeVisual()
+    {
+        var show = _editMode && !_collapsed;
+        EditKnobNorth.IsVisible = show;
+        EditKnobSouth.IsVisible = show;
+        EditKnobWest.IsVisible = show;
+        EditKnobEast.IsVisible = show;
+        if (EditModeIcon is { } icon)
+        {
+            icon.Foreground = GetBrush(_editMode ? "AccentBrush" : "SidebarForegroundBrush");
+        }
+    }
+
+    /// <summary>编辑模式圆钮：拖动四边调整窗口大小（只有编辑模式 + 展开态才响应）。</summary>
+    private void EditKnob_OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!_editMode || _collapsed ||
+            sender is not Control { Tag: string tag } ||
+            !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             return;
         }
@@ -1016,15 +1057,25 @@ public partial class PocketWindow : Window, IShellSurface, IPresentationHost, ID
             "West" => WindowEdge.West,
             "East" => WindowEdge.East,
             "North" => WindowEdge.North,
-            "South" => WindowEdge.South,
-            "NorthWest" => WindowEdge.NorthWest,
-            "NorthEast" => WindowEdge.NorthEast,
-            "SouthWest" => WindowEdge.SouthWest,
-            _ => WindowEdge.SouthEast
+            _ => WindowEdge.South
         };
 
-        if (_collapsed || _cardScaled || _springAnimating) return;
-        BeginResizeDrag(edge, e);
+        if (_cardScaled || _springAnimating || _resizing) return;
+
+        // 0.12.0.8：BeginResizeDrag 在 Win32 上是模态循环，期间 Resized / PositionChanged 会连续触发；
+        // 用 _resizing 压住保存与钳制防抖，松手（调用返回）后统一归位 + 落盘一次。
+        _settleTimer.Stop();
+        _resizing = true;
+        try
+        {
+            BeginResizeDrag(edge, e);
+        }
+        finally
+        {
+            _resizing = false;
+        }
+
+        SaveBounds(force: true);
         e.Handled = true;
     }
 

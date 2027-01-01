@@ -35,16 +35,15 @@ public static class CardPlacementGuard
     }
 
     /// <summary>
-    /// 存档判废：负坐标 / 与所有屏幕工作区无交集 / 磁吸模式下的 (0,0) 都属于启动期污染档，
+    /// 存档判废：与所有屏幕工作区无交集 / 磁吸模式下的 (0,0) 属于启动期污染档，
     /// 恢复时应丢弃存档、回退到自动网格。
+    /// <para>
+    /// 0.12.0.8：不再因为负坐标判废——左侧 / 上方副屏（X 或 Y 为负）是合法位置，
+    /// 存档是否存在由字典里有无该卡片条目决定。只认「是否落在某块屏幕内」。
+    /// </para>
     /// </summary>
     public static bool IsArchiveValid(int left, int top, IReadOnlyList<PixelRect> workingAreas, bool magnetMode)
     {
-        if (left < 0 || top < 0)
-        {
-            return false;
-        }
-
         if (workingAreas.Count > 0 &&
             !PocketGeometry.IsPositionOnAnyScreen(new PixelPoint(left, top), workingAreas))
         {

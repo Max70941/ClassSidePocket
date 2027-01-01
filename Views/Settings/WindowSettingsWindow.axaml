@@ -135,7 +135,7 @@
                                 </ComboBox>
                             </local:SettingRow>
                             <TextBlock Classes="tip"
-                                       Text="「跟随主窗口」与 ClassIsland 的窗口层级保持一致。「置底」= 贴在主窗口正后方，只和主窗口比层级，不压桌面图标和任务栏。" />
+                                       Text="默认「置底」——窗口贴在桌面层，不遮挡课件和主界面。「跟随主窗口」与 ClassIsland 层级一致，读不到时也按置底处理。" />
 
                             <local:SettingRow ColumnDefinitions="190,*">
                                 <TextBlock Text="显示策略" Classes="label" />
